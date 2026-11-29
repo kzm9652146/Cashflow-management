@@ -15,13 +15,13 @@
 :root{
   color-scheme:light;
   --bg:#EFF2F2; --surface:#FFFFFF; --ink:#14212A; --muted:#5A6A74; --line:#D5DCDF; --field:#F6F8F8;
-  --teal:#1B5E66; --on-teal:#FFFFFF; --neg:#B03A26; --pos:#1F7A4D;
+  --teal:#1B5E66; --on-teal:#FFFFFF; --neg:#B03A26; --pos:#1F7A4D; --side:#B8791F;
 }
 @media (prefers-color-scheme: dark){
   :root{
     color-scheme:dark;
     --bg:#11181C; --surface:#182126; --ink:#E6ECEE; --muted:#9AABB4; --line:#2C3A41; --field:#1D282E;
-    --teal:#5FB6BF; --on-teal:#0E1A1D; --neg:#F08A76; --pos:#6FCB9A;
+    --teal:#5FB6BF; --on-teal:#0E1A1D; --neg:#F08A76; --pos:#6FCB9A; --side:#E0AE5F;
   }
 }
 *{box-sizing:border-box}
@@ -114,6 +114,9 @@ input::placeholder{color:var(--muted); opacity:.7}
 .sfee{font-size:13px; color:var(--muted)}
 svg.chart .bar-full{fill:var(--teal)}
 svg.chart .bar-tail{fill:var(--teal); opacity:.4}
+svg.chart .bar-side{fill:var(--side)}
+.sw{display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px}
+.sw.main{background:var(--teal)} .sw.side{background:var(--side)}
 svg.chart .thr{stroke:var(--neg); stroke-width:1.5; stroke-dasharray:5 4}
 svg.chart text.thr{fill:var(--neg); stroke:none}
 .kv{display:grid; grid-template-columns:1fr auto; gap:6px 16px; margin:12px 0 4px; font-size:15px}
@@ -121,6 +124,18 @@ svg.chart text.thr{fill:var(--neg); stroke:none}
 .kv .v{text-align:right; font-weight:700}
 .kv .sub{grid-column:1/-1; font-size:12px; color:var(--muted); margin-top:-4px}
 .cliff{margin:6px 0 0; font-size:14px}
+.pdfbar{margin-top:36px; padding-top:18px; border-top:1px solid var(--line); text-align:center}
+#pdfOv{position:fixed; inset:0; z-index:1000; background:var(--bg); display:flex; align-items:center; justify-content:center; padding:24px}
+#pdfOv .pdfBox{max-width:420px; text-align:center}
+#pdfOv p{font-size:16px; margin:0 0 14px}
+#pdfOv .actions{justify-content:center}
+html.capturing{--bg:#fff; --surface:#fff; --ink:#14212A; --muted:#5A6A74; --line:#D5DCDF; --field:#F6F8F8; --teal:#1B5E66; --on-teal:#fff; --neg:#B03A26; --pos:#1F7A4D; --side:#B8791F; color-scheme:light}
+html.capturing body{background:#fff}
+html.capturing .wrap{max-width:none; width:800px; margin:0; padding:0}
+html.capturing .btn, html.capturing .x, html.capturing .pdfbar, html.capturing .seg, html.capturing .lform,
+html.capturing .cform, html.capturing .err, html.capturing .actions, html.capturing .nopdf,
+html.capturing details:not([open]){display:none !important}
+html.capturing .monthnav{justify-content:center}
 .chk{display:flex; gap:8px; align-items:flex-start; font-size:14px; margin:8px 0}
 .chk input{margin-top:5px}
 .actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
@@ -183,7 +198,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-29 e</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-29 g</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -204,6 +219,17 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <div id="chartBox"></div>
     <p class="hint">毎月の収入から支出を引いた「収支」です。上向きがプラス、下向きがマイナス。濃い棒は実績が入っている月、薄い棒は予定です。</p>
 
+    <h2>収入の推移（本業／別の収入）</h2>
+    <div class="readout" id="incReadout"></div>
+    <div id="incChartBox"></div>
+    <p class="hint" id="incNote"></p>
+    <div class="tw">
+      <table id="incTable">
+        <thead><tr><th>収入</th><th>月平均</th><th>期間の合計</th><th>割合</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
     <h2>ケース別の比較</h2>
     <div class="tw">
       <table id="scenTable">
@@ -212,6 +238,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       </table>
     </div>
     <p class="hint">実績を入れた月は、全ケース共通で実績の金額が使われます。</p>
+    <div class="pdfbar"><button type="button" class="btn primary pdfBtn">この画面をPDFで保存</button></div>
   </section>
 
   <!-- 日々の支出 -->
@@ -237,6 +264,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <div id="lsummary"></div>
     <div id="lbreak"></div>
     <div id="llist"></div>
+    <div class="pdfbar"><button type="button" class="btn primary pdfBtn">この画面をPDFで保存</button></div>
   </section>
 
   <!-- 歩合計算 -->
@@ -318,6 +346,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       </div>
       <p class="hint">「初期の商品を復元」は、消した初期商品だけを元の位置に戻します。今ある商品や、変更した係数はそのまま残ります。</p>
     </details>
+    <div class="pdfbar"><button type="button" class="btn primary pdfBtn">この画面をPDFで保存</button></div>
   </section>
 
   <!-- 入力 -->
@@ -332,22 +361,27 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       </div>
     </div>
 
-    <h2 id="hIncome">収入（額面）</h2>
+    <h2 id="hIncome">本業の収入（額面）</h2>
     <div class="panel">
       <div class="fields">
-        <label>収入の入力方法
+        <label>収入の入力方法（別の収入も共通）
           <select id="inBasis"><option value="gross">額面（税・社保を引く前）</option><option value="net">手取り</option></select>
         </label>
-        <label id="lblDed">控除の割合（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" id="inDed"></label>
+        <label id="lblDed">本業の控除の割合（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" id="inDed"></label>
         <label><span id="lblBase">固定給（月・額面）</span><input type="number" inputmode="numeric" min="0" step="1" id="inBase" placeholder="0"></label>
       </div>
       <p class="hint" id="dedHint" style="margin-top:10px"></p>
-      <p class="hint" style="margin-top:14px">歩合は、「歩合計算」タブで記録した契約と、毎月の新規契約の見込み（保守・標準・好調）から自動で計算されます。</p>
+      <p class="hint" style="margin-top:14px">歩合は、「歩合計算」タブで記録した契約と、毎月の新規契約の見込み（保守・標準・好調）から自動で計算され、本業の収入に加わります。</p>
+    </div>
 
-      <h2 style="margin-top:24px">その他の収入</h2>
-      <p class="hint">副収入・賞与など。期間が空欄なら全期間。単発の収入は、開始と終了を同じ月にします。</p>
-      <div id="otherRows"></div>
-      <button type="button" class="btn" id="addOther">収入を追加</button>
+    <h2>別の収入（副業など）</h2>
+    <div class="panel">
+      <p class="hint" style="margin-top:12px">本業とは分けて集計し、「推移」タブで別々に確認できます。賞与・副業・不定期の収入などを入れます。期間が空欄なら全期間。単発の収入は、開始と終了を同じ月にします。</p>
+      <div class="fields">
+        <label id="lblSideDed">別の収入の控除の割合（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" id="inSideDed" placeholder="空欄なら本業と同じ"></label>
+      </div>
+      <div id="otherRows" style="margin-top:10px"></div>
+      <button type="button" class="btn" id="addOther">別の収入を追加</button>
     </div>
 
     <h2>支出（予定）</h2>
@@ -359,8 +393,8 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       <div class="kv" id="expSum"></div>
     </div>
 
-    <h2>データの管理</h2>
-    <div class="panel">
+    <h2 class="nopdf">データの管理</h2>
+    <div class="panel nopdf">
       <p class="hint" style="margin-top:12px">入力内容は、このブラウザの中だけに自動保存されます。ブラウザの閲覧データを消す前に、バックアップを書き出してください。</p>
       <div class="actions">
         <button type="button" class="btn primary" id="btnBackup">バックアップを書き出す</button>
@@ -376,21 +410,25 @@ body{padding-bottom:env(safe-area-inset-bottom)}
         <button type="button" class="btn danger" id="btnReset">すべて消す</button>
       </div>
     </div>
+    <div class="pdfbar"><button type="button" class="btn primary pdfBtn">この画面をPDFで保存</button></div>
   </section>
 
   <!-- 月別・実績 -->
   <section id="tab-monthly" role="tabpanel" aria-labelledby="t-monthly" hidden>
     <h2 style="margin-top:20px">月別の収支</h2>
-    <p class="hint">収入・支出の欄が空の月は予定額で計算します（薄く表示されるのが予定額）。数字を入れた月は実績で上書きされます。</p>
+    <p class="hint">本業・別の収入・支出の欄が空の月は予定額で計算します（薄く表示されるのが予定額）。数字を入れた月は実績で上書きされます。</p>
     <div class="tw">
       <table>
-        <thead><tr><th>月</th><th id="thInc">収入</th><th id="thDed">控除</th><th>支出</th><th>収支</th></tr></thead>
+        <thead><tr><th>月</th><th id="thMain">本業</th><th id="thSide">別の収入</th><th id="thDed">控除</th><th>支出</th><th>収支</th></tr></thead>
         <tbody id="mbody"></tbody>
-        <tfoot><tr><td>合計</td><td id="fIn"></td><td id="fDed"></td><td id="fOut"></td><td id="fNet"></td></tr></tfoot>
+        <tfoot><tr><td>合計</td><td id="fMain"></td><td id="fSide"></td><td id="fDed"></td><td id="fOut"></td><td id="fNet"></td></tr></tfoot>
       </table>
     </div>
     <p class="hint" id="mScen"></p>
+    <div class="pdfbar"><button type="button" class="btn primary pdfBtn">この画面をPDFで保存</button></div>
   </section>
+
+  <div id="pdfOv" hidden><div class="pdfBox"><p id="pdfMsg"></p><div class="actions" id="pdfActs"></div></div></div>
 
   <noscript><p>このアプリはJavaScriptを有効にしたブラウザで動きます。</p></noscript>
 </div>
@@ -458,7 +496,7 @@ function defaultState(){
   return {
     v:2,
     settings:{start:key(new Date(d.getFullYear(),d.getMonth(),1)),months:24,scenario:'mid',smooth:true,useLedger:true,
-      payRate:80,netRate:100,useContracts:true,incomeBasis:'gross',deductRate:20,
+      payRate:80,netRate:100,useContracts:true,incomeBasis:'gross',deductRate:20,sideDeduct:'',
       lagStart:2,fullMonths:12,tailRate:10,totalMonths:60,threshold:''},
     income:{base:0,others:[]},
     expenses:[
@@ -504,6 +542,8 @@ function normalize(s){
   if(o.settings.threshold===null||o.settings.threshold===undefined)o.settings.threshold='';
   o.settings.useContracts=o.settings.useContracts!==false;
   o.settings.incomeBasis=(o.settings.incomeBasis==='net')?'net':'gross';
+  if(o.settings.sideDeduct===undefined||o.settings.sideDeduct===null||o.settings.sideDeduct==='')o.settings.sideDeduct='';
+  else o.settings.sideDeduct=isFinite(Number(o.settings.sideDeduct))?Math.min(100,Math.max(0,Number(o.settings.sideDeduct))):'';
   o.settings.deductRate=isFinite(Number(o.settings.deductRate))&&o.settings.deductRate!==''?Math.min(100,Math.max(0,Number(o.settings.deductRate))):20;
   if(!/^\d{4}-\d{2}$/.test(o.settings.start))o.settings.start=d.settings.start;
   o.settings.months=[12,24,36].indexOf(Number(o.settings.months))>=0?Number(o.settings.months):24;
@@ -552,8 +592,13 @@ function monthKeys(){
   return out;
 }
 function dedRate(){return state.settings.incomeBasis==='gross'?(Number(state.settings.deductRate)||0)/100:0}
-function planIncome(mk,scen){
-  var t=Number(state.income.base)||0;
+function dedRateSide(){
+  var st=state.settings;
+  if(st.incomeBasis!=='gross')return 0;
+  return (filled(st.sideDeduct)?Number(st.sideDeduct):(Number(st.deductRate)||0))/100;
+}
+function planSide(mk){
+  var t=0;
   state.income.others.forEach(function(o){
     var a=Number(o.amount)||0;
     if(a&&(!o.start||mk>=o.start)&&(!o.end||mk<=o.end))t+=a;
@@ -650,19 +695,19 @@ function series(scen){
   var keys=monthKeys(), gs=grossStream(scen,keys);
   var base=Number(state.income.base)||0;
   var thr=filled(state.settings.threshold)?Number(state.settings.threshold):base;
-  var net100=state.settings.incomeBasis==='gross'?1:(Number(state.settings.netRate)||0)/100, dr=dedRate();
+  var net100=state.settings.incomeBasis==='gross'?1:(Number(state.settings.netRate)||0)/100, dr=dedRate(), drs=dedRateSide();
   return keys.map(function(mk){
-    var pi=planIncome(mk,scen), pe=planExpense(mk), a=state.actuals[mk]||{};
-    var hi=filled(a.inc), he=filled(a.exp), led=false, exp;
+    var pm=base, ps=planSide(mk), pe=planExpense(mk), a=state.actuals[mk]||{};
+    var hi=filled(a.inc), hs=filled(a.side), he=filled(a.exp), led=false, exp;
     var gross=gs[mk].gross, add=Math.max(0,gross-thr)*net100, cled=gs[mk].logged>0;
-    pi+=add;
+    pm+=add;
     if(he)exp=Number(a.exp);
     else if(lm[mk]!==undefined){
       led=true;
       exp=pe.fixed+(mk<cur?lm[mk]:Math.max(pe.variable,lm[mk]));
     }else exp=pe.total;
-    var inc=hi?Number(a.inc):pi, ded=inc*dr, net=inc-ded-exp;
-    return {mk:mk,pi:pi,inc:inc,ded:ded,exp:exp,net:net,hi:hi,he:he,led:led,cled:cled,gross:gross,add:add};
+    var main=hi?Number(a.inc):pm, side=hs?Number(a.side):ps, inc=main+side, ded=main*dr+side*drs, net=inc-ded-exp;
+    return {mk:mk,pm:pm,ps:ps,main:main,side:side,inc:inc,ded:ded,exp:exp,net:net,hi:hi,hs:hs,he:he,led:led,cled:cled,gross:gross,add:add};
   });
 }
 
@@ -718,6 +763,57 @@ function renderOverview(){
   });
 
   renderChart(ser);
+  renderIncome(ser);
+}
+function renderIncome(ser){
+  var g=state.settings.incomeBasis==='gross', n=ser.length;
+  var W=760,H=260,L=58,R=16,T=14,B=30, mx=0, tm=0, ts=0;
+  ser.forEach(function(p){mx=Math.max(mx,p.main+p.side); tm+=p.main; ts+=p.side});
+  if(mx<10000)mx=10000;
+  var ticks=niceTicks(0,mx), hi=ticks[ticks.length-1];
+  var band=(W-L-R)/n, bw=Math.min(band*0.62,28);
+  function xc(i){return L+band*(i+0.5)}
+  function y(v){return T+(H-T-B)*(1-v/hi)}
+  var s='';
+  ticks.forEach(function(t){
+    var yy=y(t);
+    s+='<line class="'+(t===0?'zero':'grid')+'" x1="'+L+'" x2="'+(W-R)+'" y1="'+yy+'" y2="'+yy+'"/><text x="'+(L-8)+'" y="'+(yy+4)+'" text-anchor="end">'+short(t)+'</text>';
+  });
+  var stepX=n<=12?1:n<=24?2:3;
+  s+='<rect class="hb" id="ihb" y="'+T+'" height="'+(H-T-B)+'" width="'+band+'" style="display:none"/>';
+  ser.forEach(function(p,i){
+    var y0=y(0), ym1=y(p.main), ys=y(p.main+p.side), x0=(xc(i)-bw/2).toFixed(1);
+    if(p.main>0)s+='<rect class="bar-full" x="'+x0+'" y="'+ym1.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(y0-ym1).toFixed(1)+'"/>';
+    if(p.side>0)s+='<rect class="bar-side" x="'+x0+'" y="'+ys.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(0.5,ym1-ys).toFixed(1)+'"/>';
+    if(i%stepX===0){
+      var q=p.mk.split('-').map(Number), t=(i===0||q[1]===1)?(q[0]+'/'+q[1]):(q[1]+'月');
+      s+='<text x="'+xc(i)+'" y="'+(H-8)+'" text-anchor="middle">'+t+'</text>';
+    }
+  });
+  s+='<rect id="iov" x="'+L+'" y="'+T+'" width="'+(W-L-R)+'" height="'+(H-T-B)+'" fill="transparent"/>';
+  var box=$('#incChartBox');
+  box.innerHTML='<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="毎月の収入（本業と別の収入の積み上げ）">'+s+'</svg>';
+  var svg=box.firstChild, hb=$('#ihb',svg), ov=$('#iov',svg);
+  function ro(i){
+    var m,sd,when;
+    if(i===null){m=tm/n; sd=ts/n; when='月平均'}
+    else{m=ser[i].main; sd=ser[i].side; when=ym(ser[i].mk)}
+    $('#incReadout').innerHTML='<span class="when">'+when+'</span><span><i class="sw main"></i>本業 <b>'+yen(m)+'</b></span><span><i class="sw side"></i>別の収入 <b>'+yen(sd)+'</b></span><span>合計 <b>'+yen(m+sd)+'</b></span>';
+  }
+  function show(e){
+    var rc=svg.getBoundingClientRect(), px=(e.clientX-rc.left)*W/rc.width;
+    var i=Math.floor((px-L)/band); i=Math.max(0,Math.min(n-1,i));
+    hb.setAttribute('x',L+band*i); hb.style.display=''; ro(i);
+  }
+  function clear(){hb.style.display='none'; ro(null)}
+  ov.addEventListener('pointermove',show); ov.addEventListener('pointerdown',show); ov.addEventListener('pointerleave',clear);
+  ro(null);
+  $('#incNote').textContent='毎月の収入（'+(g?'額面':'手取り')+'）を、本業（固定給＋歩合）と別の収入に分けて表示しています。';
+  var tot=tm+ts, tb=$('#incTable tbody'); tb.innerHTML='';
+  [['本業',tm],['別の収入',ts]].forEach(function(r){
+    tb.append(el('tr',{},el('td',{text:r[0]}),el('td',{text:yen(r[1]/n)}),el('td',{text:yen(r[1])}),el('td',{text:tot>0?Math.round(r[1]/tot*100)+'%':'—'})));
+  });
+  tb.append(el('tr',{class:'sel'},el('td',{text:'合計'}),el('td',{text:yen(tot/n)}),el('td',{text:yen(tot)}),el('td',{text:tot>0?'100%':'—'})));
 }
 function setReadout(ser,i){
   var total=(i===null), inc=0, ded=0, exp=0, when;
@@ -747,7 +843,7 @@ function renderChart(ser){
   ser.forEach(function(p,i){
     var y0=y(0), y1=y(p.net), top=Math.min(y0,y1), h=Math.abs(y1-y0);
     if(p.net!==0&&h<1.5)h=1.5;
-    var act=(p.hi||p.he||p.led||p.cled)?' act':'';
+    var act=(p.hi||p.hs||p.he||p.led||p.cled)?' act':'';
     g+='<rect class="bar '+(p.net<0?'neg':'pos')+act+'" x="'+(xc(i)-bw/2).toFixed(1)+'" y="'+top.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2"/>';
     if(i%stepX===0){
       var q=p.mk.split('-').map(Number), t=(i===0||q[1]===1)?(q[0]+'/'+q[1]):(q[1]+'月');
@@ -1121,36 +1217,40 @@ function buildMonthly(){
   var tb=$('#mbody'); tb.innerHTML=''; mrows=[];
   monthKeys().forEach(function(mk){
     var a=state.actuals[mk]||{};
-    var inInc=el('input',{type:'number',inputmode:'numeric',step:'1',class:'act','aria-label':ym(mk)+'の収入（実績）',value:filled(a.inc)?a.inc:''});
+    var inInc=el('input',{type:'number',inputmode:'numeric',step:'1',class:'act','aria-label':ym(mk)+'の本業の収入（実績）',value:filled(a.inc)?a.inc:''});
+    var inSide=el('input',{type:'number',inputmode:'numeric',step:'1',class:'act','aria-label':ym(mk)+'の別の収入（実績）',value:filled(a.side)?a.side:''});
     var inExp=el('input',{type:'number',inputmode:'numeric',step:'1',class:'act','aria-label':ym(mk)+'の支出（実績）',value:filled(a.exp)?a.exp:''});
     var tag=el('span',{class:'tag',text:'記録',title:'日々の支出の記録から計算しています',hidden:true});
     var tagI=el('span',{class:'tag',text:'契約',title:'歩合計算の契約の記録から計算しています',hidden:true});
     function setA(field,val){
       var cur=state.actuals[mk]||{}; cur[field]=val;
-      if(!filled(cur.inc)&&!filled(cur.exp))delete state.actuals[mk]; else state.actuals[mk]=cur;
+      if(!filled(cur.inc)&&!filled(cur.side)&&!filled(cur.exp))delete state.actuals[mk]; else state.actuals[mk]=cur;
       update();
     }
     inInc.addEventListener('input',function(){setA('inc',inInc.value)});
+    inSide.addEventListener('input',function(){setA('side',inSide.value)});
     inExp.addEventListener('input',function(){setA('exp',inExp.value)});
     var net=el('td'), ded=el('td');
-    tb.append(el('tr',{},el('td',{text:ym(mk)}),el('td',{},inInc,tagI),ded,el('td',{},inExp,tag),net));
-    mrows.push({inInc:inInc,inExp:inExp,tag:tag,tagI:tagI,net:net,ded:ded});
+    tb.append(el('tr',{},el('td',{text:ym(mk)}),el('td',{},inInc,tagI),el('td',{},inSide),ded,el('td',{},inExp,tag),net));
+    mrows.push({inInc:inInc,inSide:inSide,inExp:inExp,tag:tag,tagI:tagI,net:net,ded:ded});
   });
 }
 function updateMonthly(){
-  var ser=series(state.settings.scenario), ti=0,to=0,td=0, g=state.settings.incomeBasis==='gross';
+  var ser=series(state.settings.scenario), tm=0,ts=0,to=0,td=0, g=state.settings.incomeBasis==='gross';
   ser.forEach(function(p,i){
     var r=mrows[i]; if(!r)return;
     r.ded.hidden=!g; r.ded.textContent=yen(p.ded);
-    r.inInc.placeholder=Math.round(p.pi).toLocaleString('ja-JP');
+    r.inInc.placeholder=Math.round(p.pm).toLocaleString('ja-JP');
+    r.inSide.placeholder=Math.round(p.ps).toLocaleString('ja-JP');
     r.inExp.placeholder=Math.round(p.exp).toLocaleString('ja-JP');
-    r.inInc.classList.toggle('filled',p.hi); r.inExp.classList.toggle('filled',p.he);
+    r.inInc.classList.toggle('filled',p.hi); r.inSide.classList.toggle('filled',p.hs); r.inExp.classList.toggle('filled',p.he);
     r.tag.hidden=!(p.led&&!p.he);
     r.tagI.hidden=!(p.cled&&!p.hi);
     r.net.textContent=yenS(p.net); r.net.className='net '+sgn(p.net);
-    ti+=p.inc; td+=p.ded; to+=p.exp;
+    tm+=p.main; ts+=p.side; td+=p.ded; to+=p.exp;
   });
-  $('#fIn').textContent=yen(ti); $('#fOut').textContent=yen(to);
+  var ti=tm+ts;
+  $('#fMain').textContent=yen(tm); $('#fSide').textContent=yen(ts); $('#fOut').textContent=yen(to);
   $('#fDed').textContent=yen(td); $('#fDed').hidden=!g;
   var fn=$('#fNet'); fn.textContent=yenS(ti-td-to); fn.className='net '+sgn(ti-td-to);
   var label=SCEN.filter(function(s){return s.id===state.settings.scenario})[0].label;
@@ -1203,6 +1303,7 @@ function initInputs(){
   $('#inMonths').value=String(state.settings.months);
   $('#inBasis').value=state.settings.incomeBasis;
   $('#inDed').value=state.settings.deductRate;
+  $('#inSideDed').value=filled(state.settings.sideDeduct)?state.settings.sideDeduct:'';
   $('#inSmooth').checked=!!state.settings.smooth;
   $('#inLedger').checked=!!state.settings.useLedger;
   $('#sPay').value=state.settings.payRate;
@@ -1222,13 +1323,15 @@ function fullRefresh(){initInputs();buildMonthly();update()}
 /* ---------- 更新 ---------- */
 function applyBasis(){
   var g=state.settings.incomeBasis==='gross';
-  $('#hIncome').textContent=g?'収入（額面）':'収入（手取り）';
+  $('#hIncome').textContent=g?'本業の収入（額面）':'本業の収入（手取り）';
   $('#lblBase').textContent=g?'固定給（月・額面）':'固定給（月・手取り）';
   $('#lblDed').hidden=!g;
   $('#dedHint').textContent=g
     ?'額面で入力すると、所得税・住民税・社会保険料などの控除を一定の割合で差し引いた「手取り」で、収支を計算します。割合の目安は、給与明細の「控除合計 ÷ 支給合計」です。月ごとの実際の差は反映されない概算です。'
     :'実際に口座へ入る手取りの額で入力してください。';
-  $('#thInc').textContent=g?'収入（額面）':'収入';
+  $('#thMain').textContent=g?'本業（額面）':'本業';
+  $('#thSide').textContent=g?'別の収入（額面）':'別の収入';
+  $('#lblSideDed').hidden=!g;
   $('#thDed').hidden=!g;
   $('#sNet').disabled=g;
   $('#sNet').title=g?'額面で入力している場合は、「入力」タブの控除の割合が使われます':'';
@@ -1250,6 +1353,225 @@ function armed(btn,fn){
     else{btn.textContent='もう一度押すと実行';t=setTimeout(function(){t=null;btn.textContent=orig},3000)}
   });
 }
+
+/* ---------- PDFで保存（画面をそのまま描画してPDFにする。外部ライブラリ不使用） ---------- */
+var PDF={S:2,W:800,M:24};
+var TAB_LABELS={'tab-overview':'推移','tab-ledger':'日々の支出','tab-comm':'歩合計算','tab-input':'入力','tab-monthly':'月別・実績'};
+var PDF_UNB='tr,.entry,.centry,.brow,.dayhead,h2,.readout,.verdict,.cover,.cliff,.meter,svg.chart,.kv>*';
+var pdfUrl=null;
+function pxv(v){return parseFloat(v)||0}
+function colorOk(c){return c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)'}
+function rrect(ctx,x,y,w,h,r){
+  r=Math.max(0,Math.min(r,w/2,h/2));
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function svgToImg(svg,w,h){
+  return new Promise(function(res){
+    var clone=svg.cloneNode(true);
+    var o=[svg].concat([].slice.call(svg.querySelectorAll('*'))), c=[clone].concat([].slice.call(clone.querySelectorAll('*')));
+    var props=['display','fill','stroke','stroke-width','stroke-dasharray','opacity','fill-opacity','font-size','font-family','font-weight','text-anchor','stroke-linejoin','stroke-linecap'];
+    o.forEach(function(n,i){
+      var cs=getComputedStyle(n), st='';
+      props.forEach(function(p){st+=p+':'+cs.getPropertyValue(p)+';'});
+      c[i].setAttribute('style',st);
+    });
+    clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+    clone.setAttribute('width',w*PDF.S); clone.setAttribute('height',h*PDF.S);
+    var im=new Image();
+    im.onload=function(){res(im)}; im.onerror=function(){res(null)};
+    im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(clone));
+  });
+}
+async function pdfCollect(section){
+  var sr=section.getBoundingClientRect(), org={left:sr.left,top:sr.top}, ops=[], unb=[], jobs=[];
+  function text(node,cs,a){
+    var t=node.nodeValue; if(!/\S/.test(t))return;
+    var font=cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily, col=cs.color, rg=document.createRange();
+    for(var i=0;i<t.length;i++){
+      var ch=t.charAt(i); if(/\s/.test(ch))continue;
+      rg.setStart(node,i); rg.setEnd(node,i+1);
+      var rc=rg.getClientRects()[0]; if(!rc||(rc.width===0&&rc.height===0))continue;
+      ops.push({t:'text',s:ch,x:rc.left-org.left,y:rc.top-org.top+rc.height/2,f:font,c:col,a:a});
+    }
+  }
+  function control(el,cs,x,y,w,h,a){
+    var type=(el.type||'').toLowerCase();
+    if(type==='checkbox'||type==='radio'){
+      var sz=Math.min(w,h,18);
+      ops.push({t:'stroke',x:x+0.5,y:y+0.5,w:sz-1,h:sz-1,c:'#5A6A74',lw:1,r:3,a:a});
+      if(el.checked)ops.push({t:'check',x:x,y:y,h:sz,s:sz,c:'#1B5E66',a:a});
+      return;
+    }
+    var txt='', ph=false;
+    if(el.tagName==='SELECT'){var op=el.options[el.selectedIndex]; txt=op?op.text:''}
+    else{
+      txt=el.value;
+      if(!txt&&el.placeholder){txt=el.placeholder; ph=true}
+      if(type==='month')txt=txt.replace(/^(\d{4})-0?(\d+)$/,'$1年$2月');
+      if(type==='date')txt=txt.replace(/^(\d{4})-0?(\d+)-0?(\d+)$/,'$1年$2月$3日');
+    }
+    if(!txt)return;
+    var pl=pxv(cs.paddingLeft)+pxv(cs.borderLeftWidth), pr=pxv(cs.paddingRight)+pxv(cs.borderRightWidth);
+    var right=(cs.textAlign==='right'||cs.textAlign==='end');
+    ops.push({t:'clip',x:x,y:y,w:w,h:h});
+    ops.push({t:'str',s:txt,x:right?x+w-pr:x+pl,y:y+h/2,al:right?'right':'left',
+      f:cs.fontStyle+' '+cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily,c:cs.color,a:a*(ph?0.5:1)});
+    ops.push({t:'restore'});
+  }
+  function walk(el,alpha){
+    var cs=getComputedStyle(el);
+    if(cs.display==='none'||cs.visibility==='hidden')return;
+    var r=el.getBoundingClientRect();
+    if(r.width===0&&r.height===0&&cs.display!=='contents')return;
+    var op=parseFloat(cs.opacity); if(isNaN(op))op=1;
+    var a=alpha*op; if(a<=0)return;
+    var x=r.left-org.left, y=r.top-org.top, w=r.width, h=r.height, tag=el.tagName.toUpperCase();
+    if(tag==='SVG'){jobs.push({el:el,x:x,y:y,w:w,h:h,a:a,idx:ops.length}); ops.push(null); unb.push({top:y,bottom:y+h}); return}
+    if(el.matches(PDF_UNB)||((el.classList.contains('panel')||el.classList.contains('tw'))&&h<600))unb.push({top:y,bottom:y+h});
+    var rad=pxv(cs.borderTopLeftRadius);
+    if(colorOk(cs.backgroundColor))ops.push({t:'rect',x:x,y:y,w:w,h:h,c:cs.backgroundColor,r:rad,a:a});
+    var bt=pxv(cs.borderTopWidth), bb=pxv(cs.borderBottomWidth), bl=pxv(cs.borderLeftWidth), br=pxv(cs.borderRightWidth);
+    if(bt||bb||bl||br){
+      if(rad>0&&bt&&bt===bb&&bt===bl&&bt===br)ops.push({t:'stroke',x:x+bt/2,y:y+bt/2,w:w-bt,h:h-bt,c:cs.borderTopColor,lw:bt,r:rad,a:a});
+      else{
+        if(bt&&cs.borderTopStyle!=='none')ops.push({t:'rect',x:x,y:y,w:w,h:bt,c:cs.borderTopColor,r:0,a:a});
+        if(bb&&cs.borderBottomStyle!=='none')ops.push({t:'rect',x:x,y:y+h-bb,w:w,h:bb,c:cs.borderBottomColor,r:0,a:a});
+        if(bl&&cs.borderLeftStyle!=='none')ops.push({t:'rect',x:x,y:y,w:bl,h:h,c:cs.borderLeftColor,r:0,a:a});
+        if(br&&cs.borderRightStyle!=='none')ops.push({t:'rect',x:x+w-br,y:y,w:br,h:h,c:cs.borderRightColor,r:0,a:a});
+      }
+    }
+    if(tag==='INPUT'||tag==='SELECT'){control(el,cs,x,y,w,h,a); return}
+    if(tag==='BUTTON')return;
+    var clip=(cs.overflowX!=='visible'||cs.overflowY!=='visible');
+    if(clip)ops.push({t:'clip',x:x,y:y,w:w,h:h});
+    for(var n=el.firstChild;n;n=n.nextSibling){
+      if(n.nodeType===1)walk(n,a); else if(n.nodeType===3)text(n,cs,a);
+    }
+    if(clip)ops.push({t:'restore'});
+  }
+  for(var n=section.firstChild;n;n=n.nextSibling){if(n.nodeType===1)walk(n,1)}
+  var imgs=await Promise.all(jobs.map(function(j){return svgToImg(j.el,j.w,j.h)}));
+  jobs.forEach(function(j,i){if(imgs[i])ops[j.idx]={t:'img',img:imgs[i],x:j.x,y:j.y,w:j.w,h:j.h,a:j.a}});
+  return {ops:ops,unb:unb,total:sr.height};
+}
+function pdfRender(ctx,ops,top,bottom){
+  ctx.save(); ctx.beginPath(); ctx.rect(0,top,PDF.W,bottom-top); ctx.clip();
+  ops.forEach(function(o){
+    if(!o)return;
+    if(o.t==='clip'){ctx.save(); ctx.beginPath(); ctx.rect(o.x,o.y,o.w,o.h); ctx.clip(); return}
+    if(o.t==='restore'){ctx.restore(); return}
+    var y1=o.y+(o.h||0);
+    if(y1<top-24||o.y>bottom+24)return;
+    ctx.globalAlpha=o.a;
+    if(o.t==='rect'){ctx.fillStyle=o.c; ctx.beginPath(); rrect(ctx,o.x,o.y,o.w,o.h,o.r||0); ctx.fill()}
+    else if(o.t==='stroke'){ctx.strokeStyle=o.c; ctx.lineWidth=o.lw; ctx.beginPath(); rrect(ctx,o.x,o.y,o.w,o.h,o.r||0); ctx.stroke()}
+    else if(o.t==='text'){ctx.font=o.f; ctx.fillStyle=o.c; ctx.textBaseline='middle'; ctx.textAlign='left'; ctx.fillText(o.s,o.x,o.y)}
+    else if(o.t==='str'){ctx.font=o.f; ctx.fillStyle=o.c; ctx.textBaseline='middle'; ctx.textAlign=o.al; ctx.fillText(o.s,o.x,o.y)}
+    else if(o.t==='img'){ctx.drawImage(o.img,o.x,o.y,o.w,o.h)}
+    else if(o.t==='check'){ctx.strokeStyle=o.c; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(o.x+o.s*0.2,o.y+o.s*0.55); ctx.lineTo(o.x+o.s*0.42,o.y+o.s*0.75); ctx.lineTo(o.x+o.s*0.8,o.y+o.s*0.25); ctx.stroke()}
+    ctx.globalAlpha=1;
+  });
+  ctx.restore();
+}
+function dataUrlBytes(u){
+  var b=atob(u.split(',')[1]), n=b.length, a=new Uint8Array(n);
+  for(var i=0;i<n;i++)a[i]=b.charCodeAt(i);
+  return a;
+}
+function makePdfBytes(jpgs,pw,ph){
+  var enc=new TextEncoder(), chunks=[], offs=[], pos=0;
+  function push(b){if(typeof b==='string')b=enc.encode(b); chunks.push(b); pos+=b.length}
+  function mark(n){offs[n]=pos}
+  var np=jpgs.length, kids=[];
+  for(var i=0;i<np;i++)kids.push((3+3*i)+' 0 R');
+  push('%PDF-1.4\n');
+  mark(1); push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  mark(2); push('2 0 obj\n<< /Type /Pages /Kids [ '+kids.join(' ')+' ] /Count '+np+' >>\nendobj\n');
+  for(var k=0;k<np;k++){
+    var pg=3+3*k, ct=4+3*k, im=5+3*k, content='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+    mark(pg); push(pg+' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 '+im+' 0 R >> >> /Contents '+ct+' 0 R >>\nendobj\n');
+    mark(ct); push(ct+' 0 obj\n<< /Length '+content.length+' >>\nstream\n'+content+'\nendstream\nendobj\n');
+    mark(im); push(im+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+pw+' /Height '+ph+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpgs[k].length+' >>\nstream\n');
+    push(jpgs[k]); push('\nendstream\nendobj\n');
+  }
+  var total=3+3*np, xrefPos=pos, x='xref\n0 '+total+'\n0000000000 65535 f \n';
+  for(var j=1;j<total;j++)x+=String(offs[j]).padStart(10,'0')+' 00000 n \n';
+  push(x+'trailer\n<< /Size '+total+' /Root 1 0 R >>\nstartxref\n'+xrefPos+'\n%%EOF\n');
+  var out=new Uint8Array(pos), at=0;
+  chunks.forEach(function(c){out.set(c,at); at+=c.length});
+  return out;
+}
+async function pdfBuild(section){
+  var S=PDF.S, W=PDF.W, M=PDF.M, pageW=W+2*M, pageH=Math.round(pageW*297/210), contentH=pageH-2*M;
+  var cx=await pdfCollect(section), total=cx.total, breaks=[0], y=0;
+  while(y+contentH<total){
+    var b=y+contentH, changed=true, guard=0;
+    while(changed&&guard++<20){
+      changed=false;
+      cx.unb.forEach(function(u){if(u.top<b&&u.bottom>b&&u.top>y+150){b=u.top; changed=true}});
+    }
+    breaks.push(b); y=b;
+  }
+  breaks.push(total);
+  var jpgs=[];
+  for(var k=0;k<breaks.length-1;k++){
+    var cv=document.createElement('canvas'); cv.width=pageW*S; cv.height=pageH*S;
+    var ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.setTransform(S,0,0,S,M*S,(M-breaks[k])*S);
+    pdfRender(ctx,cx.ops,breaks[k],breaks[k+1]);
+    jpgs.push(dataUrlBytes(cv.toDataURL('image/jpeg',0.92)));
+    cv.width=1; cv.height=1;
+  }
+  return makePdfBytes(jpgs,pageW*S,pageH*S);
+}
+function pdfDialog(msg,buttons){
+  $('#pdfMsg').textContent=msg;
+  var box=$('#pdfActs'); box.innerHTML='';
+  buttons.forEach(function(b){box.append(el('button',{type:'button',class:'btn'+(b.primary?' primary':''),text:b.label,onclick:b.fn}))});
+  $('#pdfOv').hidden=false;
+}
+function pdfClose(){
+  $('#pdfOv').hidden=true;
+  if(pdfUrl){URL.revokeObjectURL(pdfUrl); pdfUrl=null}
+}
+async function savePdf(section){
+  var label=TAB_LABELS[section.id]||'画面', d=new Date(), root=document.documentElement, sy=window.scrollY;
+  var ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  var scn=SCEN.filter(function(x){return x.id===state.settings.scenario})[0].label;
+  pdfDialog('PDFを作成中…',[]);
+  var head=el('div',{style:'border-bottom:2px solid #1B5E66;padding:0 0 10px;margin:0 0 18px'});
+  head.append(el('div',{style:'font-size:20px;font-weight:700;color:#14212A',text:'キャッシュフロー帳　'+label}));
+  head.append(el('div',{style:'font-size:12px;color:#5A6A74;margin-top:2px',text:(section.id==='tab-ledger'||section.id==='tab-input'?'':scn+'ケース　')+'出力日 '+d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日'}));
+  var bytes=null, err=null;
+  root.classList.add('capturing');
+  section.insertBefore(head,section.firstChild);
+  try{
+    await new Promise(function(r){setTimeout(r,60)});
+    if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+    bytes=await pdfBuild(section);
+  }catch(e){err=e; console.error(e)}
+  head.remove(); root.classList.remove('capturing'); window.scrollTo(0,sy);
+  if(!bytes){pdfDialog('PDFを作成できませんでした。',[{label:'閉じる',fn:pdfClose}]); return}
+  var name='キャッシュフロー帳_'+label+'_'+ymd+'.pdf', blob=new Blob([bytes],{type:'application/pdf'});
+  pdfUrl=URL.createObjectURL(blob);
+  $('#pdfOv').dataset.url=pdfUrl;
+  pdfDialog('PDFができました。（'+Math.round(bytes.length/1024)+'KB）',[
+    {label:'共有・ファイルに保存',primary:true,fn:async function(){
+      var file=new File([blob],name,{type:'application/pdf'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        try{await navigator.share({files:[file],title:name})}catch(e){}
+      }else{
+        var a=document.createElement('a'); a.href=pdfUrl; a.download=name; document.body.append(a); a.click(); a.remove();
+      }
+    }},
+    {label:'PDFを開く',fn:function(){window.open(pdfUrl,'_blank')}},
+    {label:'閉じる',fn:pdfClose}
+  ]);
+}
+document.querySelectorAll('.pdfBtn').forEach(function(b){
+  b.addEventListener('click',function(){savePdf(b.closest('section'))});
+});
 
 /* ---------- 初期化とイベント ---------- */
 var TABS=['overview','ledger','comm','input','monthly'];
@@ -1274,6 +1596,7 @@ $('#inStart').addEventListener('input',function(e){
 $('#inMonths').addEventListener('change',function(e){state.settings.months=Number(e.target.value);buildMonthly();update()});
 $('#inBasis').addEventListener('change',function(e){state.settings.incomeBasis=e.target.value==='net'?'net':'gross';update()});
 $('#inDed').addEventListener('input',function(e){state.settings.deductRate=e.target.value===''?0:Math.min(100,Math.max(0,Number(e.target.value)));update()});
+$('#inSideDed').addEventListener('input',function(e){state.settings.sideDeduct=e.target.value===''?'':Math.min(100,Math.max(0,Number(e.target.value)));update()});
 $('#inSmooth').addEventListener('change',function(e){state.settings.smooth=e.target.checked;renderExpenses();update()});
 $('#inLedger').addEventListener('change',function(e){state.settings.useLedger=e.target.checked;update()});
 $('#addOther').addEventListener('click',function(){state.income.others.push({id:uid(),name:'',amount:0,start:'',end:''});renderOthers();save()});
@@ -1291,8 +1614,8 @@ $('#fileIn').addEventListener('change',function(e){
 });
 $('#btnCsv').addEventListener('click',function(){
   var label=SCEN.filter(function(s){return s.id===state.settings.scenario})[0].label;
-  var rows=[['月','収入','控除','支出','収支','実績入力']];
-  series(state.settings.scenario).forEach(function(p){rows.push([p.mk,Math.round(p.inc),Math.round(p.ded),Math.round(p.exp),Math.round(p.net),(p.hi||p.he||p.led||p.cled)?'あり':''])});
+  var rows=[['月','本業','別の収入','控除','支出','収支','実績入力']];
+  series(state.settings.scenario).forEach(function(p){rows.push([p.mk,Math.round(p.main),Math.round(p.side),Math.round(p.ded),Math.round(p.exp),Math.round(p.net),(p.hi||p.hs||p.he||p.led||p.cled)?'あり':''])});
   download('cashflow-'+label+'-'+stamp()+'.csv','\uFEFF'+rows.map(function(r){return r.map(csvCell).join(',')}).join('\r\n'),'text/csv');
 });
 $('#btnLedgerCsv').addEventListener('click',function(){
