@@ -198,7 +198,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-29 g</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-30 h</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -980,11 +980,11 @@ function renderComm(){
   renderPayPlan(sel,lab);
 
   var items=state.contracts.filter(function(c){return c.date.slice(0,7)===cmonth});
-  var total=items.reduce(function(a,c){return a+c.fee},0);
+  var total=items.reduce(function(a,c){return a+c.fee},0), prem=items.reduce(function(a,c){return a+c.premium},0);
   var start=shiftMonth(cmonth,Number(st.lagStart)||0);
   var full=Number(st.fullMonths)||0, tot=Number(st.totalMonths)||0, tail=Number(st.tailRate)||0;
 
-  var html='<p class="verdict" style="font-size:16px;margin-top:10px">'+items.length+'件　月額の手数料 合計 <strong>'+yen(total)+'</strong></p>';
+  var html='<p class="verdict" style="font-size:16px;margin-top:10px">'+items.length+'件　保険料 合計 <strong>'+yen(prem)+'</strong>　月額の手数料 合計 <strong>'+yen(total)+'</strong></p>';
   if(total>0){
     html+='<p class="cover">'+ym(start)+'から'+full+'か月間は毎月 '+yen(total)+'。'+
       (tot>full&&tail>0?'その後'+tot+'か月目までは毎月 '+yen(total*tail/100)+'。':'')+
@@ -1020,14 +1020,15 @@ function renderComm(){
     var b=by[k];
     tb.append(el('tr',{},el('td',{text:b.name}),el('td',{text:String(b.n)}),el('td',{text:yen(b.prem)}),el('td',{text:yen(b.fee)})));
   });
+  tb.append(el('tr',{class:'sel'},el('td',{text:'合計'}),el('td',{text:String(items.length)}),el('td',{text:yen(prem)}),el('td',{text:yen(total)})));
   tbl.append(tb); tw.append(tbl); bb.append(tw);
 
   ll.append(el('h2',{text:'明細',style:'margin-top:26px'}));
   var days={}; items.forEach(function(c){(days[c.date]=days[c.date]||[]).push(c)});
   Object.keys(days).sort().reverse().forEach(function(d){
     var p=d.split('-').map(Number), wd=WD[new Date(p[0],p[1]-1,p[2]).getDay()];
-    var sum=days[d].reduce(function(a,c){return a+c.fee},0);
-    ll.append(el('div',{class:'dayhead'},el('span',{text:p[1]+'月'+p[2]+'日（'+wd+'）'}),el('span',{text:'月額 '+yen(sum)})));
+    var sum=days[d].reduce(function(a,c){return a+c.fee},0), psum=days[d].reduce(function(a,c){return a+c.premium},0);
+    ll.append(el('div',{class:'dayhead'},el('span',{text:p[1]+'月'+p[2]+'日（'+wd+'）'}),el('span',{text:'保険料 '+yen(psum)+'　手数料（月額）'+yen(sum)})));
     days[d].slice().reverse().forEach(function(c){
       var left=el('span',{},c.name,el('span',{class:'sub',text:c.insurer+'　'+c.pct+'% × '+c.rate+'%'+(c.memo?'　'+c.memo:'')}));
       ll.append(el('div',{class:'centry'},
