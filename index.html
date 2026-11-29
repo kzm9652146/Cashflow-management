@@ -316,11 +316,16 @@ body{padding-bottom:env(safe-area-inset-bottom)}
       </div>
     </div>
 
-    <h2>収入（手取り）</h2>
+    <h2 id="hIncome">収入（額面）</h2>
     <div class="panel">
       <div class="fields">
-        <label>固定給（月・手取り）<input type="number" inputmode="numeric" min="0" step="1" id="inBase" placeholder="0"></label>
+        <label>収入の入力方法
+          <select id="inBasis"><option value="gross">額面（税・社保を引く前）</option><option value="net">手取り</option></select>
+        </label>
+        <label id="lblDed">控除の割合（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" id="inDed"></label>
+        <label><span id="lblBase">固定給（月・額面）</span><input type="number" inputmode="numeric" min="0" step="1" id="inBase" placeholder="0"></label>
       </div>
+      <p class="hint" id="dedHint" style="margin-top:10px"></p>
       <p class="hint" style="margin-top:14px">歩合は、「歩合計算」タブで記録した契約と、毎月の新規契約の見込み（保守・標準・好調）から自動で計算されます。</p>
 
       <h2 style="margin-top:24px">その他の収入</h2>
@@ -362,9 +367,9 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <p class="hint">収入・支出の欄が空の月は予定額で計算します（薄く表示されるのが予定額）。数字を入れた月は実績で上書きされます。</p>
     <div class="tw">
       <table>
-        <thead><tr><th>月</th><th>収入</th><th>支出</th><th>収支</th></tr></thead>
+        <thead><tr><th>月</th><th id="thInc">収入</th><th id="thDed">控除</th><th>支出</th><th>収支</th></tr></thead>
         <tbody id="mbody"></tbody>
-        <tfoot><tr><td>合計</td><td id="fIn"></td><td id="fOut"></td><td id="fNet"></td></tr></tfoot>
+        <tfoot><tr><td>合計</td><td id="fIn"></td><td id="fDed"></td><td id="fOut"></td><td id="fNet"></td></tr></tfoot>
       </table>
     </div>
     <p class="hint" id="mScen"></p>
@@ -436,7 +441,7 @@ function defaultState(){
   return {
     v:2,
     settings:{start:key(new Date(d.getFullYear(),d.getMonth(),1)),months:24,scenario:'mid',smooth:true,useLedger:true,
-      payRate:80,netRate:100,useContracts:true,
+      payRate:80,netRate:100,useContracts:true,incomeBasis:'gross',deductRate:20,
       lagStart:2,fullMonths:12,tailRate:10,totalMonths:60,threshold:''},
     income:{base:0,others:[]},
     expenses:[
@@ -481,6 +486,8 @@ function normalize(s){
   });
   if(o.settings.threshold===null||o.settings.threshold===undefined)o.settings.threshold='';
   o.settings.useContracts=o.settings.useContracts!==false;
+  o.settings.incomeBasis=(o.settings.incomeBasis==='net')?'net':'gross';
+  o.settings.deductRate=isFinite(Number(o.settings.deductRate))&&o.settings.deductRate!==''?Math.min(100,Math.max(0,Number(o.settings.deductRate))):20;
   if(!/^\d{4}-\d{2}$/.test(o.settings.start))o.settings.start=d.settings.start;
   o.settings.months=[12,24,36].indexOf(Number(o.settings.months))>=0?Number(o.settings.months):24;
   var inc=s.income||{};
@@ -527,6 +534,7 @@ function monthKeys(){
   for(var i=0;i<state.settings.months;i++)out.push(key(new Date(p[0],p[1]-1+i,1)));
   return out;
 }
+function dedRate(){return state.settings.incomeBasis==='gross'?(Number(state.settings.deductRate)||0)/100:0}
 function planIncome(mk,scen){
   var t=Number(state.income.base)||0;
   state.income.others.forEach(function(o){
@@ -608,7 +616,7 @@ function series(scen){
   var keys=monthKeys(), gs=grossStream(scen,keys);
   var base=Number(state.income.base)||0;
   var thr=filled(state.settings.threshold)?Number(state.settings.threshold):base;
-  var net100=(Number(state.settings.netRate)||0)/100;
+  var net100=state.settings.incomeBasis==='gross'?1:(Number(state.settings.netRate)||0)/100, dr=dedRate();
   return keys.map(function(mk){
     var pi=planIncome(mk,scen), pe=planExpense(mk), a=state.actuals[mk]||{};
     var hi=filled(a.inc), he=filled(a.exp), led=false, exp;
@@ -619,8 +627,8 @@ function series(scen){
       led=true;
       exp=pe.fixed+(mk<cur?lm[mk]:Math.max(pe.variable,lm[mk]));
     }else exp=pe.total;
-    var inc=hi?Number(a.inc):pi, net=inc-exp;
-    return {mk:mk,pi:pi,inc:inc,exp:exp,net:net,hi:hi,he:he,led:led,cled:cled,gross:gross,add:add};
+    var inc=hi?Number(a.inc):pi, ded=inc*dr, net=inc-ded-exp;
+    return {mk:mk,pi:pi,inc:inc,ded:ded,exp:exp,net:net,hi:hi,he:he,led:led,cled:cled,gross:gross,add:add};
   });
 }
 
@@ -657,10 +665,10 @@ function renderOverview(){
       (minus?'最も落ち込むのは'+ym(worst.mk)+'（<span class="neg">'+yenS(worst.net)+'</span>）です。':'最も少ない月でも'+ym(worst.mk)+'の'+yenS(worst.net)+'です。');
   }
 
-  var base=Number(state.income.base)||0, fm=fixedMonthly(), c=$('#cover');
+  var base=(Number(state.income.base)||0)*(1-dedRate()), fm=fixedMonthly(), c=$('#cover');
   if(base||fm){
     var diff=base-fm;
-    c.innerHTML='固定給 '+yen(base)+' − 固定費 '+yen(fm)+' ＝ <b class="'+(diff<0?'neg':'pos')+'">'+yenS(diff)+'</b> / 月　'+
+    c.innerHTML='固定給'+(dedRate()>0?'（手取り換算）':'')+' '+yen(base)+' − 固定費 '+yen(fm)+' ＝ <b class="'+(diff<0?'neg':'pos')+'">'+yenS(diff)+'</b> / 月　'+
       (diff>=0?'歩合がゼロでも固定費はまかなえます。':'歩合がゼロの月は、固定費に届きません。');
   }else c.textContent='';
 
@@ -678,11 +686,12 @@ function renderOverview(){
   renderChart(ser);
 }
 function setReadout(ser,i){
-  var total=(i===null), inc=0, exp=0, when;
-  if(total){ser.forEach(function(p){inc+=p.inc;exp+=p.exp}); when='期間の合計'}
-  else{inc=ser[i].inc; exp=ser[i].exp; when=ym(ser[i].mk)}
-  var net=inc-exp;
-  $('#readout').innerHTML='<span class="when">'+when+'</span><span>収入 <b>'+yen(inc)+'</b></span><span>支出 <b>'+yen(exp)+'</b></span>'+
+  var total=(i===null), inc=0, ded=0, exp=0, when;
+  if(total){ser.forEach(function(p){inc+=p.inc;ded+=p.ded;exp+=p.exp}); when='期間の合計'}
+  else{inc=ser[i].inc; ded=ser[i].ded; exp=ser[i].exp; when=ym(ser[i].mk)}
+  var net=inc-ded-exp, g=state.settings.incomeBasis==='gross';
+  $('#readout').innerHTML='<span class="when">'+when+'</span><span>収入'+(g?'（額面）':'')+' <b>'+yen(inc)+'</b></span>'+
+    (g?'<span>控除 <b>'+yen(ded)+'</b></span>':'')+'<span>支出 <b>'+yen(exp)+'</b></span>'+
     '<span class="net">収支 <b class="'+sgn(net)+'">'+yenS(net)+'</b></span>';
 }
 function renderChart(ser){
@@ -982,25 +991,27 @@ function buildMonthly(){
     }
     inInc.addEventListener('input',function(){setA('inc',inInc.value)});
     inExp.addEventListener('input',function(){setA('exp',inExp.value)});
-    var net=el('td');
-    tb.append(el('tr',{},el('td',{text:ym(mk)}),el('td',{},inInc,tagI),el('td',{},inExp,tag),net));
-    mrows.push({inInc:inInc,inExp:inExp,tag:tag,tagI:tagI,net:net});
+    var net=el('td'), ded=el('td');
+    tb.append(el('tr',{},el('td',{text:ym(mk)}),el('td',{},inInc,tagI),ded,el('td',{},inExp,tag),net));
+    mrows.push({inInc:inInc,inExp:inExp,tag:tag,tagI:tagI,net:net,ded:ded});
   });
 }
 function updateMonthly(){
-  var ser=series(state.settings.scenario), ti=0,to=0;
+  var ser=series(state.settings.scenario), ti=0,to=0,td=0, g=state.settings.incomeBasis==='gross';
   ser.forEach(function(p,i){
     var r=mrows[i]; if(!r)return;
+    r.ded.hidden=!g; r.ded.textContent=yen(p.ded);
     r.inInc.placeholder=Math.round(p.pi).toLocaleString('ja-JP');
     r.inExp.placeholder=Math.round(p.exp).toLocaleString('ja-JP');
     r.inInc.classList.toggle('filled',p.hi); r.inExp.classList.toggle('filled',p.he);
     r.tag.hidden=!(p.led&&!p.he);
     r.tagI.hidden=!(p.cled&&!p.hi);
     r.net.textContent=yenS(p.net); r.net.className='net '+sgn(p.net);
-    ti+=p.inc; to+=p.exp;
+    ti+=p.inc; td+=p.ded; to+=p.exp;
   });
   $('#fIn').textContent=yen(ti); $('#fOut').textContent=yen(to);
-  var fn=$('#fNet'); fn.textContent=yenS(ti-to); fn.className='net '+sgn(ti-to);
+  $('#fDed').textContent=yen(td); $('#fDed').hidden=!g;
+  var fn=$('#fNet'); fn.textContent=yenS(ti-td-to); fn.className='net '+sgn(ti-td-to);
   var label=SCEN.filter(function(s){return s.id===state.settings.scenario})[0].label;
   $('#mScen').textContent='予定額は「'+label+'」ケースで計算しています（推移タブで切り替え）。収入の「契約」の印は、記録した契約の手数料が入っている月です。支出の「記録」の印は、日々の支出の記録から計算した月です。';
 }
@@ -1049,6 +1060,8 @@ function renderExpenses(){
 function initInputs(){
   $('#inStart').value=state.settings.start;
   $('#inMonths').value=String(state.settings.months);
+  $('#inBasis').value=state.settings.incomeBasis;
+  $('#inDed').value=state.settings.deductRate;
   $('#inSmooth').checked=!!state.settings.smooth;
   $('#inLedger').checked=!!state.settings.useLedger;
   $('#sPay').value=state.settings.payRate;
@@ -1066,7 +1079,20 @@ function initInputs(){
 function fullRefresh(){initInputs();buildMonthly();update()}
 
 /* ---------- 更新 ---------- */
-function update(){save();renderOverview();updateMonthly();renderLedger();renderComm();updateSim()}
+function applyBasis(){
+  var g=state.settings.incomeBasis==='gross';
+  $('#hIncome').textContent=g?'収入（額面）':'収入（手取り）';
+  $('#lblBase').textContent=g?'固定給（月・額面）':'固定給（月・手取り）';
+  $('#lblDed').hidden=!g;
+  $('#dedHint').textContent=g
+    ?'額面で入力すると、所得税・住民税・社会保険料などの控除を一定の割合で差し引いた「手取り」で、収支を計算します。割合の目安は、給与明細の「控除合計 ÷ 支給合計」です。月ごとの実際の差は反映されない概算です。'
+    :'実際に口座へ入る手取りの額で入力してください。';
+  $('#thInc').textContent=g?'収入（額面）':'収入';
+  $('#thDed').hidden=!g;
+  $('#sNet').disabled=g;
+  $('#sNet').title=g?'額面で入力している場合は、「入力」タブの控除の割合が使われます':'';
+}
+function update(){applyBasis();save();renderOverview();updateMonthly();renderLedger();renderComm();updateSim()}
 
 /* ---------- 書き出し・読み込み ---------- */
 function download(name,text,type){
@@ -1105,6 +1131,8 @@ $('#inStart').addEventListener('input',function(e){
   if(/^\d{4}-\d{2}$/.test(e.target.value)){state.settings.start=e.target.value;buildMonthly();update()}
 });
 $('#inMonths').addEventListener('change',function(e){state.settings.months=Number(e.target.value);buildMonthly();update()});
+$('#inBasis').addEventListener('change',function(e){state.settings.incomeBasis=e.target.value==='net'?'net':'gross';update()});
+$('#inDed').addEventListener('input',function(e){state.settings.deductRate=e.target.value===''?0:Math.min(100,Math.max(0,Number(e.target.value)));update()});
 $('#inSmooth').addEventListener('change',function(e){state.settings.smooth=e.target.checked;renderExpenses();update()});
 $('#inLedger').addEventListener('change',function(e){state.settings.useLedger=e.target.checked;update()});
 $('#addOther').addEventListener('click',function(){state.income.others.push({id:uid(),name:'',amount:0,start:'',end:''});renderOthers();save()});
@@ -1122,8 +1150,8 @@ $('#fileIn').addEventListener('change',function(e){
 });
 $('#btnCsv').addEventListener('click',function(){
   var label=SCEN.filter(function(s){return s.id===state.settings.scenario})[0].label;
-  var rows=[['月','収入','支出','収支','実績入力']];
-  series(state.settings.scenario).forEach(function(p){rows.push([p.mk,Math.round(p.inc),Math.round(p.exp),Math.round(p.net),(p.hi||p.he||p.led||p.cled)?'あり':''])});
+  var rows=[['月','収入','控除','支出','収支','実績入力']];
+  series(state.settings.scenario).forEach(function(p){rows.push([p.mk,Math.round(p.inc),Math.round(p.ded),Math.round(p.exp),Math.round(p.net),(p.hi||p.he||p.led||p.cled)?'あり':''])});
   download('cashflow-'+label+'-'+stamp()+'.csv','\uFEFF'+rows.map(function(r){return r.map(csvCell).join(',')}).join('\r\n'),'text/csv');
 });
 $('#btnLedgerCsv').addEventListener('click',function(){
