@@ -198,7 +198,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-30 h</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-11-30 i</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -1536,6 +1536,52 @@ function pdfClose(){
   $('#pdfOv').hidden=true;
   if(pdfUrl){URL.revokeObjectURL(pdfUrl); pdfUrl=null}
 }
+function buildInputReport(){
+  var st=state.settings, g=st.incomeBasis==='gross', root=el('div',{id:'pdfReport'});
+  function tbl(head,rows){
+    var t=el('table');
+    if(head){var hr=el('tr'); head.forEach(function(h){hr.append(el('th',{text:h}))}); t.append(el('thead',{},hr))}
+    var tb=el('tbody');
+    rows.forEach(function(r){var tr=el('tr',{class:r[r.length-1]==='*'?'sel':''}); r.forEach(function(c){if(c!=='*')tr.append(el('td',{text:c}))}); tb.append(tr)});
+    t.append(tb);
+    var w=el('div',{class:'tw'}); w.append(t); return w;
+  }
+  function money(v){v=Number(v)||0; return v?yen(v):'—'}
+  root.append(el('h2',{text:'予測の期間',style:'margin-top:0'}));
+  root.append(tbl(null,[['開始月',ym(st.start)],['予測する期間',st.months+'か月']]));
+
+  root.append(el('h2',{text:'本業の収入'}));
+  var rows=[['収入の入力方法',g?'額面（税・社保を引く前）':'手取り']];
+  if(g)rows.push(['控除の割合',(Number(st.deductRate)||0)+'%']);
+  rows.push(['固定給（月・'+(g?'額面':'手取り')+'）',money(state.income.base)]);
+  root.append(tbl(null,rows));
+  root.append(el('p',{class:'hint',text:'歩合は、「歩合計算」タブの契約の記録と新規契約の見込みから自動で計算されます。'}));
+
+  root.append(el('h2',{text:'別の収入（副業など）'}));
+  if(!state.income.others.length)root.append(el('p',{class:'hint',text:'登録はありません。'}));
+  else{
+    root.append(tbl(['名称','月の金額','期間'],state.income.others.map(function(o){
+      var per;
+      if(!o.start&&!o.end)per='全期間';
+      else if(o.start&&o.start===o.end)per=ym(o.start)+'のみ';
+      else per=(o.start?ym(o.start):'最初')+' 〜 '+(o.end?ym(o.end):'最後');
+      return [o.name||'（名称なし）',money(o.amount),per];
+    })));
+    if(g)root.append(el('p',{class:'hint',text:'控除の割合：'+(filled(st.sideDeduct)?st.sideDeduct+'%':'本業と同じ（'+(Number(st.deductRate)||0)+'%）')}));
+  }
+
+  root.append(el('h2',{text:'支出（予定）'}));
+  var KIND={fixed:'固定費',variable:'変動費'};
+  root.append(tbl(['名称','区分','頻度','金額'],state.expenses.map(function(x){
+    var fq=x.freq==='annual'?(st.smooth?'年払い（毎月に均す）':'年払い（'+x.payMonth+'月払い）'):x.freq==='once'?'1回のみ'+(x.month?'（'+ym(x.month)+'）':''):'毎月';
+    return [x.name||'（名称なし）',KIND[x.kind]||'',fq,money(x.amount)];
+  })));
+  var t=expenseTotals();
+  root.append(el('div',{style:'height:12px'}));
+  root.append(tbl(null,[['固定費（月あたり）',yen(t.fixed)],['変動費（月あたり）',yen(t.variable)],['支出の合計（月あたり）',yen(t.total),'*'],['1年間の合計',yen(t.year)]]));
+  root.append(el('p',{class:'hint',text:'年払いは12か月で割って月あたりに含めています。1年間の合計には「1回のみ」の支出も含みます。日々の支出の記録：'+(st.useLedger?'実績として月の収支に反映':'反映しない')+'。'}));
+  return root;
+}
 async function savePdf(section){
   var label=TAB_LABELS[section.id]||'画面', d=new Date(), root=document.documentElement, sy=window.scrollY;
   var ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -1545,14 +1591,16 @@ async function savePdf(section){
   head.append(el('div',{style:'font-size:20px;font-weight:700;color:#14212A',text:'キャッシュフロー帳　'+label}));
   head.append(el('div',{style:'font-size:12px;color:#5A6A74;margin-top:2px',text:(section.id==='tab-ledger'||section.id==='tab-input'?'':scn+'ケース　')+'出力日 '+d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日'}));
   var bytes=null, err=null;
+  var target=section, rpt=null;
+  if(section.id==='tab-input'){rpt=buildInputReport(); document.querySelector('.wrap').append(rpt); target=rpt}
   root.classList.add('capturing');
-  section.insertBefore(head,section.firstChild);
+  target.insertBefore(head,target.firstChild);
   try{
     await new Promise(function(r){setTimeout(r,60)});
     if(document.fonts&&document.fonts.ready)await document.fonts.ready;
-    bytes=await pdfBuild(section);
+    bytes=await pdfBuild(target);
   }catch(e){err=e; console.error(e)}
-  head.remove(); root.classList.remove('capturing'); window.scrollTo(0,sy);
+  head.remove(); if(rpt)rpt.remove(); root.classList.remove('capturing'); window.scrollTo(0,sy);
   if(!bytes){pdfDialog('PDFを作成できませんでした。',[{label:'閉じる',fn:pdfClose}]); return}
   var name='キャッシュフロー帳_'+label+'_'+ymd+'.pdf', blob=new Blob([bytes],{type:'application/pdf'});
   pdfUrl=URL.createObjectURL(blob);
