@@ -136,6 +136,7 @@ html.capturing .btn, html.capturing .x, html.capturing .pdfbar, html.capturing .
 html.capturing .cform, html.capturing .err, html.capturing .actions, html.capturing .nopdf,
 html.capturing details:not([open]){display:none !important}
 html.capturing .monthnav{justify-content:center}
+html.capturing .tw th, html.capturing .tw td{padding-left:8px; padding-right:8px}
 .chk{display:flex; gap:8px; align-items:flex-start; font-size:14px; margin:8px 0}
 .chk input{margin-top:5px}
 .actions{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
@@ -209,7 +210,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-02 j</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-03 l</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -461,7 +462,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 var KEY='cashflow-note-v1';
 var SCEN=[{id:'low',label:'保守'},{id:'mid',label:'標準'},{id:'high',label:'好調'}];
 var GAS='ガソリン代';
-var CATS=['食費','日用品','ガソリン代','交通費','交際費','趣味・娯楽','医療・健康','衣服・美容','仕事関連','その他'];
+var CATS=['食費','日用品','ガソリン代','パーキング代','交通費','交際費','趣味・娯楽','医療・健康','衣服・美容','仕事関連','その他'];
 var WD=['日','月','火','水','木','金','土'];
 function $(s,r){return (r||document).querySelector(s)}
 function uid(){return Math.random().toString(36).slice(2,9)}
@@ -1682,6 +1683,34 @@ function buildInputReport(){
   root.append(el('p',{class:'hint',text:'年払いは12か月で割って月あたりに含めています。1年間の合計には「1回のみ」の支出も含みます。日々の支出の記録：'+(st.useLedger?'実績として月の収支に反映':'反映しない')+'。'}));
   return root;
 }
+function buildMonthlyReport(){
+  var st=state.settings, g=st.incomeBasis==='gross', ser=series(st.scenario);
+  var lab=SCEN.filter(function(x){return x.id===st.scenario})[0].label;
+  var root=el('div',{id:'pdfReport'});
+  root.append(el('h2',{text:'月別の収支',style:'margin-top:0'}));
+  root.append(el('p',{class:'hint',text:'予定額は「'+lab+'」ケースで計算しています。「実績入力」は実績を入れた月、「記録反映」は契約や日々の支出の記録から計算した月です。'+(g?'収入は額面で、控除を引いた手取りで収支を計算しています。':'')}));
+  var t=el('table'), hr=el('tr');
+  ['月',g?'本業（額面）':'本業',g?'別の収入（額面）':'別の収入'].concat(g?['控除']:[],['支出','収支','状態']).forEach(function(h){hr.append(el('th',{text:h}))});
+  t.append(el('thead',{},hr));
+  var tb=el('tbody'), tm=0, ts=0, td=0, to=0;
+  ser.forEach(function(p){
+    tm+=p.main; ts+=p.side; td+=p.ded; to+=p.exp;
+    var state_=(p.hi||p.hs||p.he)?'実績入力':(p.led||p.cled)?'記録反映':'予定';
+    var tr=el('tr');
+    tr.append(el('td',{text:ym(p.mk)}),el('td',{text:yen(p.main)}),el('td',{text:yen(p.side)}));
+    if(g)tr.append(el('td',{text:yen(p.ded)}));
+    tr.append(el('td',{text:yen(p.exp)}),el('td',{class:'net '+sgn(p.net),text:yenS(p.net)}),el('td',{text:state_,style:'color:var(--muted);font-size:12px'}));
+    tb.append(tr);
+  });
+  var fr=el('tr',{class:'sel'}), tn=tm+ts-td-to;
+  fr.append(el('td',{text:'合計'}),el('td',{text:yen(tm)}),el('td',{text:yen(ts)}));
+  if(g)fr.append(el('td',{text:yen(td)}));
+  fr.append(el('td',{text:yen(to)}),el('td',{class:'net '+sgn(tn),text:yenS(tn)}),el('td'));
+  tb.append(fr);
+  t.append(tb);
+  var w=el('div',{class:'tw'}); w.append(t); root.append(w);
+  return root;
+}
 async function savePdf(section){
   var label=TAB_LABELS[section.id]||'画面', d=new Date(), root=document.documentElement, sy=window.scrollY;
   var ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -1692,7 +1721,9 @@ async function savePdf(section){
   head.append(el('div',{style:'font-size:12px;color:#5A6A74;margin-top:2px',text:(section.id==='tab-ledger'||section.id==='tab-input'?'':scn+'ケース　')+'出力日 '+d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日'}));
   var bytes=null, err=null;
   var target=section, rpt=null;
-  if(section.id==='tab-input'){rpt=buildInputReport(); document.querySelector('.wrap').append(rpt); target=rpt}
+  if(section.id==='tab-input')rpt=buildInputReport();
+  else if(section.id==='tab-monthly')rpt=buildMonthlyReport();
+  if(rpt){document.querySelector('.wrap').append(rpt); target=rpt}
   root.classList.add('capturing');
   target.insertBefore(head,target.firstChild);
   try{
