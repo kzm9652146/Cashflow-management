@@ -178,7 +178,7 @@ td input.act.filled{border-color:var(--teal); font-weight:700}
 
 /* 歩合計算 */
 .cform{display:grid; gap:8px; margin-top:12px; align-items:center;
-  grid-template-columns:150px minmax(0,1.5fr) 130px minmax(0,1fr) auto}
+  grid-template-columns:150px 84px minmax(0,1.5fr) 130px minmax(0,1fr) auto}
 .cform input,.cform select{width:100%}
 .preview{margin:12px 0 0; font-size:15px}
 .preview strong{font-size:18px}
@@ -197,7 +197,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
   .lform{grid-template-columns:1fr 1fr}
   .lform .lmemo,.lform .lbtn{grid-column:1/-1}
   .cform{grid-template-columns:1fr 1fr}
-  .cform .cprod,.cform .cmemo,.cform .cbtn{grid-column:1/-1}
+  .cform .cprod,.cform .cprem,.cform .cmemo,.cform .cbtn{grid-column:1/-1}
 }
 @media (prefers-reduced-motion: no-preference){
   .tabs button,.btn{transition:background-color .15s,color .15s}
@@ -210,7 +210,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-03 l</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-04 m</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -297,8 +297,9 @@ body{padding-bottom:env(safe-area-inset-bottom)}
     <div class="panel">
       <div class="cform" id="cform">
         <input type="date" id="cDate" aria-label="契約日">
+        <select id="cPay" class="cpay" aria-label="保険料の払い方"><option value="monthly">月払</option><option value="annual">年払</option></select>
         <select id="cProd" class="cprod" aria-label="商品"></select>
-        <input type="number" inputmode="numeric" min="1" step="1" id="cPrem" placeholder="保険料" aria-label="保険料">
+        <input type="number" inputmode="numeric" min="1" step="1" id="cPrem" class="cprem" placeholder="月払の保険料" aria-label="保険料">
         <input type="text" id="cMemo" class="cmemo" placeholder="メモ（任意）" aria-label="メモ">
         <button type="button" class="btn primary cbtn" id="cAdd">記録する</button>
       </div>
@@ -591,7 +592,7 @@ function normalize(s){
     return c&&/^\d{4}-\d{2}-\d{2}$/.test(c.date)&&Number(c.premium)>0;
   }).map(function(c){
     return {id:c.id||uid(),date:c.date,insurer:c.insurer||'',name:c.name||'',premium:Number(c.premium),
-      pct:Number(c.pct)||0,rate:Number(c.rate)||0,fee:Number(c.fee)||0,memo:c.memo||''};
+      pct:Number(c.pct)||0,rate:Number(c.rate)||0,fee:Number(c.fee)||0,memo:c.memo||'',pay:c.pay==='annual'?'annual':'monthly'};
   });
   o.sim={};
   ['low','mid','high'].forEach(function(k){
@@ -690,19 +691,34 @@ function lifetimeFactor(){
   var st=state.settings, full=Number(st.fullMonths)||0, tot=Number(st.totalMonths)||0;
   return Math.min(full,tot)+Math.max(0,tot-full)*tailFrac();
 }
-function loggedByMonth(){
+function loggedByMonth(pay){
   var m={};
-  state.contracts.forEach(function(c){var k=c.date.slice(0,7); m[k]=(m[k]||0)+c.fee});
+  state.contracts.forEach(function(c){
+    if(pay&&(c.pay==='annual'?'annual':'monthly')!==pay)return;
+    var k=c.date.slice(0,7); m[k]=(m[k]||0)+c.fee;
+  });
   return m;
 }
-/* 新規契約の月額手数料(newFee: 月→金額)から、各月の入金（満額分・減額後の分）を計算 */
-function streamFor(keys,newFee){
-  var nk=Object.keys(newFee), tf=tailFrac(), out={};
+/* 年払：支払い開始月に一括、その後は12か月ごとに（満額期間を過ぎたら減額後の率で）支払われる。総額の倍率 */
+function lifetimeAnnual(){
+  var st=state.settings, full=Number(st.fullMonths)||0, tot=Number(st.totalMonths)||0, sum=0;
+  for(var k=1;k<=tot;k+=12)sum+=(k<=full?1:tailFrac());
+  return sum;
+}
+/* 契約月ごとの手数料（newFee：月払の月額、annFee：年払の一括額）から、各月の入金（満額期間の分・減額後の分）を計算 */
+function streamFor(keys,newFee,annFee){
+  var st=state.settings, nk=Object.keys(newFee), ak=annFee?Object.keys(annFee):[], tf=tailFrac(), out={};
+  var lag=Number(st.lagStart)||0, fullM=Number(st.fullMonths)||0, tot=Number(st.totalMonths)||0;
   keys.forEach(function(mk){
     var mi=monthIndex(mk), full=0, tail=0;
     nk.forEach(function(k){
       var ph=payoutPhase(mi-monthIndex(k));
       if(ph===1)full+=newFee[k]; else if(ph===2)tail+=newFee[k]*tf;
+    });
+    ak.forEach(function(k){
+      var kk=mi-monthIndex(k)-lag+1;
+      if(kk<1||kk>tot||(kk-1)%12!==0)return;
+      if(kk<=fullM)full+=annFee[k]; else tail+=annFee[k]*tf;
     });
     out[mk]={full:full,tail:tail,gross:full+tail};
   });
@@ -710,12 +726,12 @@ function streamFor(keys,newFee){
 }
 /* 月ごとの手数料入金の合計。契約の記録＋（当月以降は）新規契約の見込み */
 function grossStream(scen,keys){
-  var cur=key(new Date()), last=keys[keys.length-1];
-  var logged=state.settings.useContracts?loggedByMonth():{}, F=scenFee(scen);
-  var newFee={}, loggedOnly={};
-  Object.keys(logged).forEach(function(k){newFee[k]=logged[k]; loggedOnly[k]=logged[k]});
+  var cur=key(new Date()), last=keys[keys.length-1], use=state.settings.useContracts;
+  var lm=use?loggedByMonth('monthly'):{}, la=use?loggedByMonth('annual'):{}, F=scenFee(scen);
+  var newFee={};
+  Object.keys(lm).forEach(function(k){newFee[k]=lm[k]});
   for(var cm=cur; cm<=last; cm=shiftMonth(cm,1))newFee[cm]=Math.max(newFee[cm]||0,F);
-  var all=streamFor(keys,newFee), lg=streamFor(keys,loggedOnly), out={};
+  var all=streamFor(keys,newFee,la), lg=streamFor(keys,lm,la), out={};
   keys.forEach(function(mk){out[mk]={gross:all[mk].gross,full:all[mk].full,tail:all[mk].tail,logged:lg[mk].gross}});
   return out;
 }
@@ -1049,10 +1065,12 @@ function renderProductSelect(){
 }
 function calcPreview(){
   var p=prodById($('#cProd').value), prem=Number($('#cPrem').value), rate=Number(state.settings.payRate)||0, box=$('#cPrev');
+  var an=$('#cPay').value==='annual', lag=Number(state.settings.lagStart)||0;
+  $('#cPrem').placeholder=an?'年払の保険料（年額）':'月払の保険料';
   if(!p){box.textContent='';return}
   var fee=Math.round((prem>0?prem:0)*p.pct/100*rate/100);
-  box.innerHTML='月額の手数料 ＝ 保険料 × '+p.pct+'% × '+rate+'% ＝ <strong>'+yen(fee)+'</strong>'+
-    (fee>0?'<br><span class="hint">支払いの総額の見込み '+yen(fee*lifetimeFactor())+'</span>':'');
+  box.innerHTML=(an?'年払の手数料（一括）':'月額の手数料')+' ＝ 保険料 × '+p.pct+'% × '+rate+'% ＝ <strong>'+yen(fee)+'</strong>'+
+    (fee>0?'<br><span class="hint">'+(an?'契約の'+lag+'か月後に一括で入金。':'')+'支払いの総額の見込み '+yen(fee*(an?lifetimeAnnual():lifetimeFactor()))+'</span>':'');
 }
 function addContract(){
   var d=$('#cDate').value, p=prodById($('#cProd').value), prem=Number($('#cPrem').value);
@@ -1060,7 +1078,7 @@ function addContract(){
   $('#cerr').textContent='';
   var rate=Number(state.settings.payRate)||0;
   state.contracts.push({id:uid(),date:d,insurer:p.insurer,name:p.name,premium:Math.round(prem),pct:p.pct,rate:rate,
-    fee:Math.round(prem*p.pct/100*rate/100),memo:$('#cMemo').value.trim()});
+    fee:Math.round(prem*p.pct/100*rate/100),memo:$('#cMemo').value.trim(),pay:$('#cPay').value==='annual'?'annual':'monthly'});
   $('#cPrem').value=''; $('#cMemo').value='';
   cmonth=d.slice(0,7);
   update(); calcPreview();
@@ -1075,21 +1093,32 @@ function renderComm(){
   renderPayPlan(sel,lab);
 
   var items=state.contracts.filter(function(c){return c.date.slice(0,7)===cmonth});
-  var total=items.reduce(function(a,c){return a+c.fee},0), prem=items.reduce(function(a,c){return a+c.premium},0);
+  var mI=items.filter(function(c){return c.pay!=='annual'}), aI=items.filter(function(c){return c.pay==='annual'});
+  function sum(arr,f){return arr.reduce(function(t,c){return t+c[f]},0)}
+  var feeM=sum(mI,'fee'), feeA=sum(aI,'fee'), premM=sum(mI,'premium'), premA=sum(aI,'premium');
   var start=shiftMonth(cmonth,Number(st.lagStart)||0);
   var full=Number(st.fullMonths)||0, tot=Number(st.totalMonths)||0, tail=Number(st.tailRate)||0;
 
-  var html='<p class="verdict" style="font-size:16px;margin-top:10px">'+items.length+'件　保険料 合計 <strong>'+yen(prem)+'</strong>　月額の手数料 合計 <strong>'+yen(total)+'</strong></p>';
-  if(total>0){
-    html+='<p class="cover">'+ym(start)+'から'+full+'か月間は毎月 '+yen(total)+'。'+
-      (tot>full&&tail>0?'その後'+tot+'か月目までは毎月 '+yen(total*tail/100)+'。':'')+
-      '支払いの総額の見込みは '+yen(total*lifetimeFactor())+' です。</p>';
+  var html;
+  if(!aI.length)html='<p class="verdict" style="font-size:16px;margin-top:10px">'+items.length+'件　保険料 合計 <strong>'+yen(premM)+'</strong>　月額の手数料 合計 <strong>'+yen(feeM)+'</strong></p>';
+  else html='<p class="verdict" style="font-size:16px;margin-top:10px">'+items.length+'件　手数料 '+(mI.length?'月額 <strong>'+yen(feeM)+'</strong>　':'')+'年払の一括 <strong>'+yen(feeA)+'</strong></p>'+
+    '<p class="cover">保険料：'+(mI.length?'月払 '+yen(premM)+'（月額）／':'')+'年払 '+yen(premA)+'（年額）／年換算の合計 '+yen(premM*12+premA)+'</p>';
+  if(feeM>0){
+    html+='<p class="cover">'+(aI.length?'月払：':'')+ym(start)+'から'+full+'か月間は毎月 '+yen(feeM)+'。'+
+      (tot>full&&tail>0?'その後'+tot+'か月目までは毎月 '+yen(feeM*tail/100)+'。':'')+
+      '支払いの総額の見込みは '+yen(feeM*lifetimeFactor())+' です。</p>';
   }
+  if(feeA>0){
+    html+='<p class="cover">年払：'+ym(start)+'に '+yen(feeA)+' を一括で受け取り'+
+      (tot>full&&tail>0?'、その後は年1回 '+yen(feeA*tail/100)+'（'+tail+'%）が'+tot+'か月目まで入ります':'')+
+      '。支払いの総額の見込みは '+yen(feeA*lifetimeAnnual())+' です。</p>';
+  }
+  var eq=feeM+feeA/12;
   if(plan>0){
-    var ok=total>=plan, pct=Math.min(100,total/plan*100);
+    var ok=eq>=plan, pct=Math.min(100,eq/plan*100);
     html+='<div class="meter"><i style="width:'+pct.toFixed(1)+'%"></i></div>'+
-      '<p class="cover '+(ok?'pos':'')+'">'+lab+'ケースの毎月の新規見込み '+yen(plan)+' に対して '+Math.round(total/plan*100)+'%'+
-      (ok?'（達成）':'（あと '+yen(plan-total)+'）')+'</p>';
+      '<p class="cover '+(ok?'pos':'')+'">'+lab+'ケースの毎月の新規見込み '+yen(plan)+' に対して '+Math.round(eq/plan*100)+'%'+
+      (ok?'（達成）':'（あと '+yen(plan-eq)+'）')+(aI.length?'（年払は月額換算）':'')+'</p>';
   }
   $('#csummary').innerHTML=html;
 
@@ -1102,34 +1131,41 @@ function renderComm(){
   }
   var by={}, order=[];
   items.forEach(function(c){
-    var k=c.insurer+'|'+c.name;
-    if(!by[k]){by[k]={insurer:c.insurer,name:c.name,n:0,prem:0,fee:0}; order.push(k)}
+    var k=c.insurer+'|'+c.name+'|'+(c.pay==='annual'?'a':'m');
+    if(!by[k]){by[k]={name:c.name+(c.pay==='annual'?'（年払）':''),annual:c.pay==='annual',n:0,prem:0,fee:0}; order.push(k)}
     by[k].n++; by[k].prem+=c.premium; by[k].fee+=c.fee;
   });
   order.sort(function(a,b){return by[b].fee-by[a].fee});
   bb.append(el('h2',{text:'商品別',style:'margin-top:22px'}));
   var tw=el('div',{class:'tw'}), tbl=el('table');
-  tbl.innerHTML='<thead><tr><th>商品</th><th>件数</th><th>保険料</th><th>月額の手数料</th></tr></thead>';
+  tbl.innerHTML='<thead><tr><th>商品</th><th>件数</th><th>保険料</th><th>手数料</th></tr></thead>';
   var tb=el('tbody');
   order.forEach(function(k){
     var b=by[k];
-    tb.append(el('tr',{},el('td',{text:b.name}),el('td',{text:String(b.n)}),el('td',{text:yen(b.prem)}),el('td',{text:yen(b.fee)})));
+    tb.append(el('tr',{},el('td',{text:b.name}),el('td',{text:String(b.n)}),el('td',{text:yen(b.prem)}),el('td',{text:yen(b.fee)+(b.annual?'（一括）':'')})));
   });
-  tb.append(el('tr',{class:'sel'},el('td',{text:'合計'}),el('td',{text:String(items.length)}),el('td',{text:yen(prem)}),el('td',{text:yen(total)})));
+  var both=mI.length&&aI.length;
+  tb.append(el('tr',{class:'sel'},el('td',{text:'合計'}),el('td',{text:String(items.length)}),
+    el('td',{text:both?'月 '+yen(premM)+' ／ 年 '+yen(premA):yen(premM+premA)}),
+    el('td',{text:both?'月額 '+yen(feeM)+' ／ 一括 '+yen(feeA):yen(feeM+feeA)+(aI.length?'（一括）':'')})));
   tbl.append(tb); tw.append(tbl); bb.append(tw);
 
   ll.append(el('h2',{text:'明細',style:'margin-top:26px'}));
   var days={}; items.forEach(function(c){(days[c.date]=days[c.date]||[]).push(c)});
   Object.keys(days).sort().reverse().forEach(function(d){
     var p=d.split('-').map(Number), wd=WD[new Date(p[0],p[1]-1,p[2]).getDay()];
-    var sum=days[d].reduce(function(a,c){return a+c.fee},0), psum=days[d].reduce(function(a,c){return a+c.premium},0);
-    ll.append(el('div',{class:'dayhead'},el('span',{text:p[1]+'月'+p[2]+'日（'+wd+'）'}),el('span',{text:'保険料 '+yen(psum)+'　手数料（月額）'+yen(sum)})));
+    var dm=days[d].filter(function(c){return c.pay!=='annual'}), da=days[d].filter(function(c){return c.pay==='annual'});
+    var parts=[];
+    if(dm.length)parts.push((da.length?'月払 ':'')+'保険料 '+yen(sum(dm,'premium'))+'　手数料（月額）'+yen(sum(dm,'fee')));
+    if(da.length)parts.push('年払 保険料 '+yen(sum(da,'premium'))+'　手数料（一括）'+yen(sum(da,'fee')));
+    ll.append(el('div',{class:'dayhead'},el('span',{text:p[1]+'月'+p[2]+'日（'+wd+'）'}),el('span',{text:parts.join('　／　')})));
     days[d].slice().reverse().forEach(function(c){
-      var left=el('span',{},c.name,el('span',{class:'sub',text:c.insurer+'　'+c.pct+'% × '+c.rate+'%'+(c.memo?'　'+c.memo:'')}));
+      var an=c.pay==='annual';
+      var left=el('span',{},c.name,el('span',{class:'sub',text:c.insurer+'　'+c.pct+'% × '+c.rate+'%'+(an?'　年払':'')+(c.memo?'　'+c.memo:'')}));
       ll.append(el('div',{class:'centry'},
         left,
-        el('span',{text:'保険料 '+yen(c.premium)}),
-        el('span',{class:'fee',text:yen(c.fee)}),
+        el('span',{text:(an?'年払 ':'')+'保険料 '+yen(c.premium)}),
+        el('span',{class:'fee',text:(an?'一括 ':'')+yen(c.fee)}),
         el('button',{type:'button',class:'x','aria-label':'この契約を削除',text:'×',onclick:function(){
           state.contracts=state.contracts.filter(function(x){return x.id!==c.id}); update();
         }})
@@ -1156,15 +1192,16 @@ function updateExpSum(){
   ]);
 }
 function renderCum(){
-  var cur=key(new Date()), lg=loggedByMonth(), ks=Object.keys(lg).sort();
+  var cur=key(new Date()), lm=loggedByMonth('monthly'), la=loggedByMonth('annual'), ks=Object.keys(loggedByMonth()).sort();
   var base=Number(state.income.base)||0, thr=filled(state.settings.threshold)?Number(state.settings.threshold):base;
   var paid=0, added=0, now=0, total=0;
   if(ks.length){
     var keys=[]; for(var m=ks[0]; m<=cur; m=shiftMonth(m,1))keys.push(m);
-    var st=streamFor(keys,lg);
+    var st=streamFor(keys,lm,la);
     keys.forEach(function(k){paid+=st[k].gross; added+=Math.max(0,st[k].gross-thr)});
     if(st[cur])now=st[cur].gross;
-    ks.forEach(function(k){total+=lg[k]*lifetimeFactor()});
+    Object.keys(lm).forEach(function(k){total+=lm[k]*lifetimeFactor()});
+    Object.keys(la).forEach(function(k){total+=la[k]*lifetimeAnnual()});
   }
   var box=$('#cumBox');
   if(!ks.length){
@@ -1200,10 +1237,10 @@ function renderPayPlan(sel,lab){
   });
   var tail=Number(st.tailRate)||0, full=Number(st.fullMonths)||0, lag=Number(st.lagStart)||0;
   $('#payNote').textContent=lab+'ケースで計算しています。濃い棒は満額期間の入金、薄い棒は'+tail+'%に減ったあとの入金です。赤い点線（'+yen(thr)+'）を超えた分が、歩合として加算されます。';
-  var worst=null;
+  var hasAnnual=state.contracts.some(function(c){return c.pay==='annual'}), worst=null;
   rows.forEach(function(r){if(r.diff<0&&(!worst||r.diff<worst.diff))worst=r});
   $('#payCliff').innerHTML=worst
-    ?'手数料の入金が最も大きく減るのは <b>'+ym(worst.mk)+'</b>（前月より <span class="neg">'+yen(-worst.diff)+'</span> 減）。'+ym(shiftMonth(worst.mk,-(lag+full)))+'に契約した分の満額期間が終わり、'+tail+'%に下がるためです。'
+    ?'手数料の入金が最も大きく減るのは <b>'+ym(worst.mk)+'</b>（前月より <span class="neg">'+yen(-worst.diff)+'</span> 減）。'+(hasAnnual?'年払の一括入金があった月の翌月などは、入金が大きく減ります。':ym(shiftMonth(worst.mk,-(lag+full)))+'に契約した分の満額期間が終わり、'+tail+'%に下がるためです。')
     :'この期間は、手数料の入金が前月より減る月はありません。';
   renderPayChart(rows,thr);
 }
@@ -1815,6 +1852,7 @@ $('#cAdd').addEventListener('click',addContract);
   $(id).addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addContract()}});
 });
 $('#cProd').addEventListener('change',calcPreview);
+$('#cPay').addEventListener('change',calcPreview);
 $('#cPrem').addEventListener('input',calcPreview);
 $('#cPrev1').addEventListener('click',function(){cmonth=shiftMonth(cmonth,-1);renderComm()});
 $('#cNext1').addEventListener('click',function(){cmonth=shiftMonth(cmonth,1);renderComm()});
