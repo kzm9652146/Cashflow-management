@@ -210,7 +210,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 <div class="wrap">
   <header>
     <h1>キャッシュフロー帳</h1>
-    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-04 m</div></div>
+    <div style="text-align:right"><div id="saveState"></div><div class="ver">版 2026-12-07 o</div></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
@@ -391,8 +391,13 @@ body{padding-bottom:env(safe-area-inset-bottom)}
         </label>
         <label id="lblDed">本業の控除の割合（%）<input type="number" inputmode="decimal" min="0" max="100" step="any" id="inDed"></label>
         <label><span id="lblBase">固定給（月・額面）</span><input type="number" inputmode="numeric" min="0" step="1" id="inBase" placeholder="0"></label>
+        <label>会社の控除（月・円）<input type="number" inputmode="numeric" min="0" step="1" id="inCompDed" placeholder="0"></label>
+        <label>会社の控除が始まるタイミング
+          <select id="inCompFrom"><option value="payout">手数料の入金が始まった月から</option><option value="add">歩合が加算され始めた月から</option></select>
+        </label>
       </div>
       <p class="hint" id="dedHint" style="margin-top:10px"></p>
+      <p class="hint" style="margin-top:10px">「会社の控除」は、歩合が発生してから、毎月会社に差し引かれる金額です。開始した月以降は毎月かかります。税・社会保険料の控除の割合とは別に、手取りから差し引きます。0円なら使いません。</p>
       <p class="hint" style="margin-top:14px">歩合は、「歩合計算」タブで記録した契約と、毎月の新規契約の見込み（保守・標準・好調）から自動で計算され、本業の収入に加わります。</p>
     </div>
 
@@ -417,10 +422,12 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 
     <h2 class="nopdf">データの管理</h2>
     <div class="panel nopdf">
-      <p class="hint" style="margin-top:12px">入力内容は、このブラウザの中だけに自動保存されます。ブラウザの閲覧データを消す前に、バックアップを書き出してください。</p>
+      <p class="hint" style="margin-top:12px">入力内容は、この端末のブラウザの中だけに自動保存されます。iPadなど別の端末に移すときや、ブラウザの閲覧データを消す前に、バックアップを書き出してください。読み込むと、その端末の内容は上書きされます。</p>
+      <p class="hint" id="lastBackup" style="margin-top:-4px"></p>
       <div class="actions">
         <button type="button" class="btn primary" id="btnBackup">バックアップを書き出す</button>
         <button type="button" class="btn" id="btnRestore">バックアップを読み込む</button>
+        <button type="button" class="btn" id="btnUndo" hidden>読み込む前の状態に戻す</button>
         <input type="file" id="fileIn" accept="application/json,.json" hidden>
       </div>
       <div class="actions">
@@ -519,7 +526,7 @@ function defaultState(){
   return {
     v:2,
     settings:{start:key(new Date(d.getFullYear(),d.getMonth(),1)),months:24,scenario:'mid',smooth:true,useLedger:true,
-      payRate:80,netRate:100,useContracts:true,incomeBasis:'gross',deductRate:20,sideDeduct:'',bizCap:100000,bizExGas:true,lastType:'private',
+      payRate:80,netRate:100,useContracts:true,incomeBasis:'gross',deductRate:20,sideDeduct:'',bizCap:100000,bizExGas:true,lastType:'private',compDeduct:20000,compDeductFrom:'payout',
       lagStart:2,fullMonths:12,tailRate:10,totalMonths:60,threshold:''},
     income:{base:0,others:[]},
     expenses:[
@@ -566,6 +573,8 @@ function normalize(s){
   o.settings.useContracts=o.settings.useContracts!==false;
   o.settings.bizCap=isFinite(Number(o.settings.bizCap))&&o.settings.bizCap!==''?Number(o.settings.bizCap):100000;
   o.settings.bizExGas=o.settings.bizExGas!==false;
+  o.settings.compDeduct=isFinite(Number(o.settings.compDeduct))&&o.settings.compDeduct!==''?Math.max(0,Number(o.settings.compDeduct)):20000;
+  o.settings.compDeductFrom=o.settings.compDeductFrom==='add'?'add':'payout';
   o.settings.lastType=o.settings.lastType==='biz'?'biz':'private';
   o.settings.incomeBasis=(o.settings.incomeBasis==='net')?'net':'gross';
   if(o.settings.sideDeduct===undefined||o.settings.sideDeduct===null||o.settings.sideDeduct==='')o.settings.sideDeduct='';
@@ -621,6 +630,8 @@ function monthKeys(){
   return out;
 }
 function dedRate(){return state.settings.incomeBasis==='gross'?(Number(state.settings.deductRate)||0)/100:0}
+function companyDeduct(){return Number(state.settings.compDeduct)||0}
+function showDed(){return state.settings.incomeBasis==='gross'||companyDeduct()>0}
 function dedRateSide(){
   var st=state.settings;
   if(st.incomeBasis!=='gross')return 0;
@@ -753,6 +764,20 @@ function series(scen){
   var base=Number(state.income.base)||0;
   var thr=filled(state.settings.threshold)?Number(state.settings.threshold):base;
   var net100=state.settings.incomeBasis==='gross'?1:(Number(state.settings.netRate)||0)/100, dr=dedRate(), drs=dedRateSide();
+  /* 会社の控除：歩合が発生した月（手数料の入金開始 or 歩合の加算開始）から毎月 */
+  var cd=companyDeduct(), startMk=null;
+  if(cd>0){
+    var lgk=Object.keys(loggedByMonth()).sort(), first=(lgk.length&&lgk[0]<keys[0])?lgk[0]:keys[0], ek=keys, ge=gs;
+    if(first!==keys[0]){
+      ek=[]; for(var em=first; em<=keys[keys.length-1]; em=shiftMonth(em,1))ek.push(em);
+      ge=grossStream(scen,ek);
+    }
+    var byAdd=state.settings.compDeductFrom==='add';
+    for(var ei=0; ei<ek.length; ei++){
+      var gg=ge[ek[ei]].gross;
+      if(byAdd?(gg-thr>0):(gg>0)){startMk=ek[ei]; break}
+    }
+  }
   return keys.map(function(mk){
     var pm=base, ps=planSide(mk), a=state.actuals[mk]||{};
     var hi=filled(a.inc), hs=filled(a.side), he=filled(a.exp), led=false, exp;
@@ -760,8 +785,9 @@ function series(scen){
     pm+=add;
     var ef=expenseFor(mk,cur,lm);
     if(he)exp=Number(a.exp); else {exp=ef.exp; led=ef.led}
-    var main=hi?Number(a.inc):pm, side=hs?Number(a.side):ps, inc=main+side, ded=main*dr+side*drs, net=inc-ded-exp;
-    return {mk:mk,pm:pm,ps:ps,main:main,side:side,inc:inc,ded:ded,exp:exp,net:net,hi:hi,hs:hs,he:he,led:led,cled:cled,gross:gross,add:add};
+    var cded=(cd>0&&startMk&&mk>=startMk)?cd:0;
+    var main=hi?Number(a.inc):pm, side=hs?Number(a.side):ps, inc=main+side, ded=main*dr+side*drs+cded, net=inc-ded-exp;
+    return {mk:mk,pm:pm,ps:ps,main:main,side:side,inc:inc,ded:ded,cded:cded,exp:exp,net:net,hi:hi,hs:hs,he:he,led:led,cled:cled,gross:gross,add:add};
   });
 }
 
@@ -873,7 +899,7 @@ function setReadout(ser,i){
   var total=(i===null), inc=0, ded=0, exp=0, when;
   if(total){ser.forEach(function(p){inc+=p.inc;ded+=p.ded;exp+=p.exp}); when='期間の合計'}
   else{inc=ser[i].inc; ded=ser[i].ded; exp=ser[i].exp; when=ym(ser[i].mk)}
-  var net=inc-ded-exp, g=state.settings.incomeBasis==='gross';
+  var net=inc-ded-exp, g=showDed();
   $('#readout').innerHTML='<span class="when">'+when+'</span><span>収入'+(g?'（額面）':'')+' <b>'+yen(inc)+'</b></span>'+
     (g?'<span>控除 <b>'+yen(ded)+'</b></span>':'')+'<span>支出 <b>'+yen(exp)+'</b></span>'+
     '<span class="net">収支 <b class="'+sgn(net)+'">'+yenS(net)+'</b></span>';
@@ -1371,7 +1397,7 @@ function buildMonthly(){
   });
 }
 function updateMonthly(){
-  var ser=series(state.settings.scenario), tm=0,ts=0,to=0,td=0, g=state.settings.incomeBasis==='gross';
+  var ser=series(state.settings.scenario), tm=0,ts=0,to=0,td=0, g=showDed();
   ser.forEach(function(p,i){
     var r=mrows[i]; if(!r)return;
     r.ded.hidden=!g; r.ded.textContent=yen(p.ded);
@@ -1439,6 +1465,8 @@ function initInputs(){
   $('#inMonths').value=String(state.settings.months);
   $('#inBasis').value=state.settings.incomeBasis;
   $('#inDed').value=state.settings.deductRate;
+  $('#inCompDed').value=state.settings.compDeduct||'';
+  $('#inCompFrom').value=state.settings.compDeductFrom;
   $('#lCap').value=state.settings.bizCap||'';
   $('#lExGas').checked=!!state.settings.bizExGas;
   renderLtype();
@@ -1471,11 +1499,18 @@ function applyBasis(){
   $('#thMain').textContent=g?'本業（額面）':'本業';
   $('#thSide').textContent=g?'別の収入（額面）':'別の収入';
   $('#lblSideDed').hidden=!g;
-  $('#thDed').hidden=!g;
+  $('#thDed').hidden=!showDed();
   $('#sNet').disabled=g;
   $('#sNet').title=g?'額面で入力している場合は、「入力」タブの控除の割合が使われます':'';
 }
-function update(){applyBasis();save();renderOverview();updateMonthly();renderLedger();renderComm();updateSim();updateExpSum()}
+var PREV_KEY='cashflow-note-v1-prev';
+function renderBackupInfo(){
+  var t=state.settings.lastBackup;
+  $('#lastBackup').textContent=t?'最後にバックアップした日時：'+new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'まだバックアップしていません。';
+  var has=false; try{has=!!localStorage.getItem(PREV_KEY)}catch(e){}
+  $('#btnUndo').hidden=!has;
+}
+function update(){applyBasis();save();renderOverview();updateMonthly();renderLedger();renderComm();updateSim();updateExpSum();renderBackupInfo()}
 
 /* ---------- 書き出し・読み込み ---------- */
 function download(name,text,type){
@@ -1692,6 +1727,7 @@ function buildInputReport(){
   var rows=[['収入の入力方法',g?'額面（税・社保を引く前）':'手取り']];
   if(g)rows.push(['控除の割合',(Number(st.deductRate)||0)+'%']);
   rows.push(['固定給（月・'+(g?'額面':'手取り')+'）',money(state.income.base)]);
+  if(companyDeduct()>0)rows.push(['会社の控除（月）',yen(companyDeduct())+'（'+(st.compDeductFrom==='add'?'歩合が加算され始めた月から':'手数料の入金が始まった月から')+'）']);
   root.append(tbl(null,rows));
   root.append(el('p',{class:'hint',text:'歩合は、「歩合計算」タブの契約の記録と新規契約の見込みから自動で計算されます。'}));
 
@@ -1721,13 +1757,13 @@ function buildInputReport(){
   return root;
 }
 function buildMonthlyReport(){
-  var st=state.settings, g=st.incomeBasis==='gross', ser=series(st.scenario);
+  var st=state.settings, g=st.incomeBasis==='gross', sd=showDed(), ser=series(st.scenario);
   var lab=SCEN.filter(function(x){return x.id===st.scenario})[0].label;
   var root=el('div',{id:'pdfReport'});
   root.append(el('h2',{text:'月別の収支',style:'margin-top:0'}));
   root.append(el('p',{class:'hint',text:'予定額は「'+lab+'」ケースで計算しています。「実績入力」は実績を入れた月、「記録反映」は契約や日々の支出の記録から計算した月です。'+(g?'収入は額面で、控除を引いた手取りで収支を計算しています。':'')}));
   var t=el('table'), hr=el('tr');
-  ['月',g?'本業（額面）':'本業',g?'別の収入（額面）':'別の収入'].concat(g?['控除']:[],['支出','収支','状態']).forEach(function(h){hr.append(el('th',{text:h}))});
+  ['月',g?'本業（額面）':'本業',g?'別の収入（額面）':'別の収入'].concat(sd?['控除']:[],['支出','収支','状態']).forEach(function(h){hr.append(el('th',{text:h}))});
   t.append(el('thead',{},hr));
   var tb=el('tbody'), tm=0, ts=0, td=0, to=0;
   ser.forEach(function(p){
@@ -1735,13 +1771,13 @@ function buildMonthlyReport(){
     var state_=(p.hi||p.hs||p.he)?'実績入力':(p.led||p.cled)?'記録反映':'予定';
     var tr=el('tr');
     tr.append(el('td',{text:ym(p.mk)}),el('td',{text:yen(p.main)}),el('td',{text:yen(p.side)}));
-    if(g)tr.append(el('td',{text:yen(p.ded)}));
+    if(sd)tr.append(el('td',{text:yen(p.ded)}));
     tr.append(el('td',{text:yen(p.exp)}),el('td',{class:'net '+sgn(p.net),text:yenS(p.net)}),el('td',{text:state_,style:'color:var(--muted);font-size:12px'}));
     tb.append(tr);
   });
   var fr=el('tr',{class:'sel'}), tn=tm+ts-td-to;
   fr.append(el('td',{text:'合計'}),el('td',{text:yen(tm)}),el('td',{text:yen(ts)}));
-  if(g)fr.append(el('td',{text:yen(td)}));
+  if(sd)fr.append(el('td',{text:yen(td)}));
   fr.append(el('td',{text:yen(to)}),el('td',{class:'net '+sgn(tn),text:yenS(tn)}),el('td'));
   tb.append(fr);
   t.append(tb);
@@ -1816,20 +1852,42 @@ $('#inDed').addEventListener('input',function(e){state.settings.deductRate=e.tar
 $('#inSideDed').addEventListener('input',function(e){state.settings.sideDeduct=e.target.value===''?'':Math.min(100,Math.max(0,Number(e.target.value)));update()});
 $('#lCap').addEventListener('input',function(e){state.settings.bizCap=e.target.value===''?0:Number(e.target.value);update()});
 $('#lExGas').addEventListener('change',function(e){state.settings.bizExGas=e.target.checked;update()});
+$('#inCompDed').addEventListener('input',function(e){state.settings.compDeduct=e.target.value===''?0:Math.max(0,Number(e.target.value));update()});
+$('#inCompFrom').addEventListener('change',function(e){state.settings.compDeductFrom=e.target.value==='add'?'add':'payout';update()});
 $('#inSmooth').addEventListener('change',function(e){state.settings.smooth=e.target.checked;renderExpenses();update()});
 $('#inLedger').addEventListener('change',function(e){state.settings.useLedger=e.target.checked;update()});
 $('#addOther').addEventListener('click',function(){state.income.others.push({id:uid(),name:'',amount:0,start:'',end:''});renderOthers();save()});
 $('#addExp').addEventListener('click',function(){state.expenses.push(mkExp('','variable'));renderExpenses();save()});
-$('#btnBackup').addEventListener('click',function(){download('cashflow-backup-'+stamp()+'.json',JSON.stringify(state,null,2),'application/json')});
+$('#btnBackup').addEventListener('click',async function(){
+  var name='cashflow-backup-'+stamp()+'.json', text=JSON.stringify(state,null,2), done=false;
+  var file=new File([text],name,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:name}); done=true}
+    catch(e){if(e&&e.name==='AbortError')return}
+  }
+  if(!done)download(name,text,'application/json');
+  state.settings.lastBackup=Date.now(); update();
+});
 $('#btnRestore').addEventListener('click',function(){$('#fileIn').click()});
 $('#fileIn').addEventListener('change',function(e){
   var f=e.target.files[0]; if(!f)return;
   var r=new FileReader();
   r.onload=function(){
-    try{state=normalize(JSON.parse(r.result)); fullRefresh()}
+    try{
+      var next=normalize(JSON.parse(r.result));
+      try{localStorage.setItem(PREV_KEY,JSON.stringify(state))}catch(e2){}
+      state=next; fullRefresh();
+    }
     catch(err){alert('読み込めませんでした。このアプリで書き出したバックアップファイルを選んでください。')}
   };
   r.readAsText(f); e.target.value='';
+});
+armed($('#btnUndo'),function(){
+  var raw=null; try{raw=localStorage.getItem(PREV_KEY)}catch(e){}
+  if(!raw)return;
+  state=normalize(JSON.parse(raw));
+  try{localStorage.removeItem(PREV_KEY)}catch(e){}
+  fullRefresh();
 });
 $('#btnCsv').addEventListener('click',function(){
   var label=SCEN.filter(function(s){return s.id===state.settings.scenario})[0].label;
